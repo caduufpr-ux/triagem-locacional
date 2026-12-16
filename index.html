@@ -211,7 +211,7 @@ tr.destaque td:first-child{box-shadow:inset 3px 0 0 var(--ok)}
     <p class="nota">Localidades do Censo 2022 (IBGE) cruzadas com a lista de comunidades certificadas da Fundação Cultural Palmares (posição 14/04/2025), que informa o processo no INCRA e a etapa da titulação. Os títulos vêm da lista de títulos expedidos do INCRA, cruzada por nome e município. Comunidades certificadas sem localidade no Censo aparecem pelo município, com distância aproximada.</p>
     <div class="aviso">Os polígonos do INCRA (RTID e títulos) ainda não foram incorporados: o Acervo Fundiário estava fora do ar em 16/12/2026. A situação vem da lista de títulos expedidos do INCRA, da etapa informada pela Palmares e da delimitação do IBGE — confirme no INCRA.</div>
     <div id="gLQ"></div></div>
-  <div class="grupo" id="g-fx" style="--c:#a16207"><h2>Comunidades faxinalenses (Paraná)</h2>
+  <div class="grupo" id="g-fx" style="--c:#d4148c"><h2>Comunidades faxinalenses (Paraná)</h2>
     <p class="nota">Territórios faxinalenses declarados no CAR de Povos e Comunidades Tradicionais pelo IAT (29 polígonos, painel GeoPR), cruzados com as Áreas Especiais de Uso Regulamentado (ARESUR, Decreto Estadual nº 3.446/1997) da memória de cálculo do ICMS Ecológico 2025/26 do IAT. O faxinal Seixas (ARESUR sem polígono no CAR) aparece pelo município. Distância até o limite do território.</p>
     <div class="aviso">Faxinais não estão nas réguas da Portaria 60/2015 nem do art. 43 da Lei 15.190/2025, que tratam de terras indígenas, quilombolas e bens acautelados — aqui só contam o raio livre e a distância. A base cobre uma fração do universo: a Articulação Puxirão dos Povos Faxinalenses mapeou 227 faxinais no início dos anos 2000, e a Nova Cartografia Social cita cerca de 250, sem dados georreferenciados públicos.</div>
     <div id="gFX"></div></div>
@@ -325,7 +325,7 @@ const CAM = [
   ["tih", "TI homologada/regularizada", "bloco", "#c2410c"], ["tio", "TI declarada/delimitada/em estudo", "bloco", "#d97706"],
   ["li", "Aldeias (IBGE)", "bloco", "#7c3aed"],
   ["lqa", "Quilombolas titulados", "bloco", "#0b4f6c"], ["lqb", "Quilombolas com RTID", "bloco", "#2a8fb3"], ["lqc", "Quilombolas sem RTID/título", "bloco", "#93c3d4"],
-  ["fx", "Faxinais (CAR-PCT/ARESUR)", "bloco", "#a16207"],
+  ["fx", "Faxinais (CAR-PCT/ARESUR)", "bloco", "#d4148c"],
   ["ipr", "Imaterial registrado", "bloco", "#2f8f4e"], ["ipi", "Imaterial identificado, sem registro", "bloco", "#9aa39d"],
   ["base", "Todas as TIs (fundo)", "bloco", "#d9b38c"], ["uf", "Limites de UF e Amazônia Legal", "lin", "#6b8a96", ""],
 ];
@@ -485,7 +485,7 @@ function render(U) {
     if (r.f.geometry.type === "Point") ponto(r.f.geometry.coordinates, corQ[p.cat], html, g);
     else L.geoJSON(r.f, {style: {color: corQ[p.cat], weight: 1.5, dashArray: "3 4", fillOpacity: .05}}).bindPopup(html).addTo(GR[g]); });
   R.fx.forEach(r => { const p = r.f.properties, html = `<b>${esc(p.nome)}</b><br>${p.aresur ? "ARESUR · " : ""}${p.loc === "município" ? "sem polígono — pelo município" : "CAR-PCT"} — ${fmt(r.km)} km`;
-    L.geoJSON(r.f, {style: p.loc === "município" ? {color: "#a16207", weight: 1.2, dashArray: "2 5", fillOpacity: .03} : {color: "#a16207", weight: 2, fillOpacity: .3}}).bindPopup(html).addTo(GR.fx); });
+    L.geoJSON(r.f, {style: p.loc === "município" ? {color: "#d4148c", weight: 1.2, dashArray: "2 5", fillOpacity: .03} : {color: "#d4148c", weight: 2.5, fillOpacity: .28}}).bindPopup(html).addTo(GR.fx); });
   CONT = {fx: R.fx.length, tih: R.ti.filter(r => r.tipo === "polígono" && homT(r)).length, tio: R.ti.filter(r => !(r.tipo === "polígono" && homT(r))).length, li: R.li.length,
     lqa: R.lq.filter(r => r.f.properties.cat === "a").length, lqb: R.lq.filter(r => r.f.properties.cat === "b").length, lqc: R.lq.filter(r => r.f.properties.cat === "c").length,
     ipr: R.ip.filter(r => r.f.properties.reg).length, ipi: R.ip.filter(r => !r.f.properties.reg).length};
@@ -511,7 +511,7 @@ function render(U) {
     c(nTI, `terras indígenas em ${fmt(rF)} km`, `<em>${tiP}</em> na régua da Portaria · <em>${tiL}</em> na régua da Lei`, "#c2410c") +
     c(R.li.length, `aldeias e localidades indígenas`, `${R.li.filter(r => !r.f.properties.ti).length} fora de terra indígena`, "#7c3aed") +
     c(R.lq.length, `localidades quilombolas`, `<em>${R.lq.filter(r => r.okP && r.inP).length}</em> na régua da Portaria · <em>${R.lq.filter(r => r.okL && r.inL).length}</em> na régua da Lei<br>${R.lq.filter(r => r.f.properties.cat === "a").length} tituladas · ${R.lq.filter(r => r.f.properties.cat === "b").length} com RTID · ${R.lq.filter(r => r.f.properties.cat === "c").length} sem RTID/título`, "#1f6f8b") +
-    c(R.fx.length, `faxinais (Paraná)`, `${R.fx.filter(r => r.f.properties.aresur).length} ARESUR · fora das réguas normativas`, "#a16207") +
+    c(R.fx.length, `faxinais (Paraná)`, `${R.fx.filter(r => r.f.properties.aresur).length} ARESUR · fora das réguas normativas`, "#d4148c") +
     c(R.ip.length, `bens imateriais`, `<em>${ipReg.filter(r => r.inL).length}</em> registrados no raio da Lei · ${ipReg.length} registrados no total`, "#2f8f4e");
   $("#nav").innerHTML = [["g-ti", "Terras indígenas", nTI], ["g-li", "Aldeias", R.li.length], ["g-lq", "Quilombolas", R.lq.length], ["g-fx", "Faxinais", R.fx.length], ["g-ip", "Patrimônio imaterial", R.ip.length]]
     .map(([id, t, n]) => `<a href="#${id}">${t} <b>${n}</b></a>`).join("");
@@ -630,7 +630,7 @@ function kmlResultado(U) {
   const doc = `<?xml version="1.0" encoding="UTF-8"?><kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>${x("Triagem locacional — " + U.tipo)}</name>
 <description>${x(`Gerado na ferramenta de triagem locacional em ${new Date().toLocaleDateString("pt-BR")}. Raios: Portaria 60/2015 ${rP ?? "não previsto"} km; Lei 15.190/2025 ${rL} km; livre ${rF} km. Bases: FUNAI, IBGE (Censo 2022), Fundação Cultural Palmares, INCRA (lista de títulos) e IPHAN/SICG. Geometrias simplificadas (TIs: desvio máx. ~17 m).`)}</description>
 ${est("emp", "ff2f53e0", "402f53e0", 4, "ff2f53e0")}${est("rp", "ff8b6f1f", "00000000", 3)}${est("rl", "ff2f53e0", "00000000", 3)}${est("rf", "ffffffff", "00000000", 2)}
-${est("tih", "ff0c41c2", "550c41c2", 2)}${est("tio", "ff0677d9", "550677d9", 2)}${est("li", "ffed3a7c", "00000000", 1, "ffed3a7c")}${est("lq", "ff8b6f1f", "308b6f1f", 1, "ff8b6f1f")}${est("fx", "ff0762a1", "550762a1", 2, "ff0762a1")}${est("ipr", "ff4e8f2f", "304e8f2f", 2, "ff4e8f2f")}${est("ipi", "ff9aa39d", "189aa39d", 1, "ff9aa39d")}
+${est("tih", "ff0c41c2", "550c41c2", 2)}${est("tio", "ff0677d9", "550677d9", 2)}${est("li", "ffed3a7c", "00000000", 1, "ffed3a7c")}${est("lq", "ff8b6f1f", "308b6f1f", 1, "ff8b6f1f")}${est("fx", "ff8c14d4", "558c14d4", 2, "ff8c14d4")}${est("ipr", "ff4e8f2f", "304e8f2f", 2, "ff4e8f2f")}${est("ipi", "ff9aa39d", "189aa39d", 1, "ff9aa39d")}
 ${pasta("Empreendimento", site.map(g => pm("Empreendimento", "emp", g)))}
 ${pasta("Raios", [anel(rP, "Portaria 60/2015", "rp"), anel(rL, "Lei 15.190/2025", "rl"), anel(rF, "Raio livre", "rf")])}
 ${pasta("Terras indígenas (FUNAI)", R.ti.map(r => { const p = r.f.properties; return pm("TI " + p.nome, HOM.has(p.fase) ? "tih" : "tio", r.f.geometry, {"Povo": p.etnia, "Fase": p.fase, "Modalidade": p.mod, "Distância": km(r), "Portaria 60": sim(r.inP), "Fase atende Portaria": r.okP ? "sim" : "não", "Lei 15.190": sim(r.inL), "Fase atende Lei": r.okL ? "sim" : "não", "Atos": p.atos}); }))}
@@ -659,7 +659,7 @@ function faixa(U) {
   ultimaFaixa = U;
   const svg = $("#faixa"), W = svg.clientWidth || 800, {R, rP, rL, rF} = U;
   const curto = W < 520;
-  const linhas = [[curto ? "TIs" : "Terras indígenas", R.ti, "#c2410c"], ["Aldeias", R.li, "#7c3aed"], [curto ? "Quilomb." : "Quilombolas", R.lq, "#1f6f8b"], ["Faxinais", R.fx, "#a16207"], ["Imaterial", R.ip, "#2f8f4e"]];
+  const linhas = [[curto ? "TIs" : "Terras indígenas", R.ti, "#c2410c"], ["Aldeias", R.li, "#7c3aed"], [curto ? "Quilomb." : "Quilombolas", R.lq, "#1f6f8b"], ["Faxinais", R.fx, "#d4148c"], ["Imaterial", R.ip, "#2f8f4e"]];
   const esq = curto ? 84 : 140, dir = 14, H0 = 26, LH = 34, H = H0 + linhas.length * LH + 26;
   const x = km => esq + (W - esq - dir) * Math.min(km, rF) / rF;
   let s = "";
@@ -813,7 +813,7 @@ async function mapaPNG(U, R, W = 1600, H = 1180) {
   R.ti.filter(r => r.tipo === "ponto").forEach(r => ponto(r.f.geometry.coordinates, "#d97706", 7));
   const corQ = {a: "#0b4f6c", b: "#2a8fb3", c: "#93c3d4"};
   R.lq.forEach(r => r.f.geometry.type === "Point" ? ponto(r.f.geometry.coordinates, corQ[r.f.properties.cat], 6) : desenha(r.f.geometry, {cor: corQ[r.f.properties.cat], larg: 1.5, traco: [3, 5]}));
-  R.fx.forEach(r => desenha(r.f.geometry, r.f.properties.loc === "município" ? {cor: "#a16207", larg: 1.5, traco: [2, 6]} : {cor: "#a16207", fundo: "rgba(161,98,7,.3)", larg: 2}));
+  R.fx.forEach(r => desenha(r.f.geometry, r.f.properties.loc === "município" ? {cor: "#d4148c", larg: 1.5, traco: [2, 6]} : {cor: "#d4148c", fundo: "rgba(212,20,140,.28)", larg: 2}));
   U.s.p.polis.forEach(c => desenha({type: "Polygon", coordinates: c}, {cor: "#e0532f", fundo: "rgba(224,83,47,.3)", larg: 3}));
   U.s.p.linhas.forEach(c => desenha({type: "LineString", coordinates: c}, {cor: "#e0532f", larg: 5}));
   U.s.p.pts.forEach(c => ponto(c, "#e0532f", 11));
@@ -828,7 +828,7 @@ async function mapaPNG(U, R, W = 1600, H = 1180) {
   g.beginPath(); g.moveTo(W - m - 20, m + 38); g.lineTo(W - m - 32, m + 72); g.lineTo(W - m - 8, m + 72); g.closePath(); g.fill();
   // legenda
   const leg = [["#e0532f", "Empreendimento"], ["#c2410c", "TI homologada/regularizada"], ["#d97706", "TI em outras fases"], ["#7c3aed", "Aldeia (IBGE)"],
-    ["#0b4f6c", "Quilombola titulado"], ["#2a8fb3", "Quilombola com RTID"], ["#93c3d4", "Quilombola sem RTID/título"], ["#a16207", "Faxinal"], ["#2f8f4e", "Imaterial registrado"]];
+    ["#0b4f6c", "Quilombola titulado"], ["#2a8fb3", "Quilombola com RTID"], ["#93c3d4", "Quilombola sem RTID/título"], ["#d4148c", "Faxinal"], ["#2f8f4e", "Imaterial registrado"]];
   g.fillStyle = "#fff"; g.fillRect(0, H - 70, W, 70); g.font = "500 19px Inter, Arial, sans-serif"; g.textAlign = "left";
   let lx = m, ly = H - 52;
   leg.forEach(([c, t]) => { const wt = g.measureText(t).width + 50; if (lx + wt > W - m) { lx = m; ly += 26; }
