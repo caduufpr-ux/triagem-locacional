@@ -164,6 +164,7 @@ nav.grp.scroll{border:0;border-radius:0;background:var(--bg)}
     <button type="button" id="bDoc">Relatório Word</button>
     <button type="button" id="bKml">KMZ (Google Earth)</button>
     <label class="chk"><input type="checkbox" id="soFiltro"> aplicar os filtros das tabelas</label>
+    <label class="chk" id="satChk"><input type="checkbox" id="satDoc" checked> mapa do Word sobre imagem de satélite</label>
     <span id="msgExp" class="nota" role="status"></span>
   </div>
   <div id="faixaBox"><h3>Régua de distâncias</h3><p class="nota" style="margin:2px 0 0">Cada ponto é um território, localidade ou bem, posicionado pela distância ao empreendimento. Passe o mouse para ver o nome.</p><svg id="faixa" role="img" aria-label="Distâncias dos itens encontrados até o empreendimento"></svg></div>
@@ -834,7 +835,7 @@ $("#bTxt").onclick = async () => {
   catch (e) { $("#msgAcao").textContent = "Não foi possível copiar automaticamente — selecione o texto abaixo."; }
 };
 let downloads = null;
-const mostrarExport = () => { $("#expBar").hidden = !podeSalvar(); $("#bKml").textContent = downloads ? "KML (Google Earth)" : "KMZ (Google Earth)"; };
+const mostrarExport = () => { $("#expBar").hidden = !podeSalvar(); $("#satChk").style.display = NA_CLAUDE ? "none" : ""; $("#bKml").textContent = downloads ? "KML (Google Earth)" : "KMZ (Google Earth)"; };
 if (NA_CLAUDE) claude.use("downloads").then(d => { downloads = d; mostrarExport(); }).catch(() => {});
 const podeSalvar = () => !!downloads || !NA_CLAUDE;
 mostrarExport();
@@ -911,14 +912,34 @@ $("#bXls").onclick = async () => {
 };
 
 // ---------- mapa estático (para o relatório) ----------
-async function mapaPNG(U, R, W = 1600, H = 1180) {
+/** Carrega os ladrilhos de satélite (Esri World Imagery) que cobrem a área; devolve null se algum falhar. */
+async function ladrilhos(X0, Y0, X1, Y1, z) {
+  const n = 2 ** z, xs = [], ys = [];
+  for (let x = Math.floor(X0 * n); x <= Math.floor(X1 * n); x++) xs.push(x);
+  for (let y = Math.floor(Y0 * n); y <= Math.floor(Y1 * n); y++) ys.push(y);
+  if (xs.length * ys.length > 120) return null;
+  const um = (x, y) => new Promise((ok, falha) => { const im = new Image(); im.crossOrigin = "anonymous";
+    im.onload = () => ok({im, x, y}); im.onerror = falha;
+    im.src = `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`; });
+  const tudo = Promise.all(xs.flatMap(x => ys.map(y => um(x, y))));
+  try { return await Promise.race([tudo, new Promise((_, f) => setTimeout(f, 15000))]); } catch (e) { return null; }
+}
+async function mapaPNG(U, R, W = 1600, H = 1180, comSat = false) {
   const cv = document.createElement("canvas"); cv.width = W; cv.height = H;
   const g = cv.getContext("2d"), m = 40;
   const bb = caixaRaio(U.s, U.rF);
-  const lat0 = (bb[1] + bb[3]) / 2, kx = Math.cos(lat0 * Math.PI / 180);
-  const sc = Math.min((W - 2 * m) / ((bb[2] - bb[0]) * kx), (H - 2 * m - 70) / (bb[3] - bb[1]));
-  const ox = (W - (bb[2] - bb[0]) * kx * sc) / 2, oy = (H - 70 - (bb[3] - bb[1]) * sc) / 2;
-  const P = ([lo, la]) => [ox + (lo - bb[0]) * kx * sc, oy + (bb[3] - la) * sc];
+  const lat0 = (bb[1] + bb[3]) / 2;
+  // Web Mercator normalizado (0–1), o mesmo dos ladrilhos de satélite
+  const MX = lo => (lo + 180) / 360, MY = la => { const f = la * Math.PI / 180; return (1 - Math.log(Math.tan(f) + 1 / Math.cos(f)) / Math.PI) / 2; };
+  const X0 = MX(bb[0]), X1 = MX(bb[2]), Y0 = MY(bb[3]), Y1 = MY(bb[1]);
+  const sc = Math.min((W - 2 * m) / (X1 - X0), (H - 2 * m - 70) / (Y1 - Y0));
+  const ox = (W - (X1 - X0) * sc) / 2, oy = (H - 70 - (Y1 - Y0) * sc) / 2;
+  const P = ([lo, la]) => [ox + (MX(lo) - X0) * sc, oy + (MY(la) - Y0) * sc];
+  let sat = null;
+  if (comSat) { const z = Math.max(1, Math.min(17, Math.round(Math.log2(sc / 256))));
+    const xa = X0 - ox / sc, xb = X0 + (W - ox) / sc, ya = Y0 - oy / sc, yb = Y0 + (H - 70 - oy) / sc;
+    const t = await ladrilhos(Math.max(0, xa), Math.max(0, ya), Math.min(.9999, xb), Math.min(.9999, yb), z);
+    if (t) sat = {t, z}; }
   const caminho = geom => {
     const anel = r => r.forEach((c, i) => { const [x, y] = P(c); i ? g.lineTo(x, y) : g.moveTo(x, y); });
     const t = geom.type, c = geom.coordinates;
@@ -936,12 +957,15 @@ async function mapaPNG(U, R, W = 1600, H = 1180) {
   };
   const ponto = (c, cor, r = 7) => { const [x, y] = P(c); g.beginPath(); g.arc(x, y, r, 0, 7); g.fillStyle = cor; g.fill(); g.lineWidth = 2; g.strokeStyle = "#fff"; g.stroke(); };
   g.fillStyle = "#f3f6f3"; g.fillRect(0, 0, W, H);
-  D.uf.features.forEach(f => desenha(f.geometry, {cor: "#9aa8a2", larg: 1.2}));
+  if (sat) { const n = 2 ** sat.z, lado = sc / n;
+    sat.t.forEach(({im, x, y}) => g.drawImage(im, ox + (x / n - X0) * sc, oy + (y / n - Y0) * sc, lado + .5, lado + .5));
+    g.fillStyle = "rgba(0,0,0,.12)"; g.fillRect(0, 0, W, H); }
+  D.uf.features.forEach(f => desenha(f.geometry, {cor: sat ? "rgba(255,255,255,.7)" : "#9aa8a2", larg: 1.2}));
   R.ip.filter(r => r.f.properties.reg).forEach(r => desenha(r.f.geometry, {cor: "#2f8f4e", fundo: "rgba(47,143,78,.08)", larg: 1.5, traco: [4, 6]}));
   R.ti.filter(r => r.tipo !== "ponto").forEach(r => desenha(r.f.geometry, {cor: corTI(r.f.properties.fase), fundo: corTI(r.f.properties.fase) + "55", larg: 2.5, traco: r.tipo === "CAR-PCT" ? [10, 6] : []}));
   R.uc.filter(r => r.f.properties.tipo !== "ponto").forEach(r => { const pi = r.f.properties.grupo === "Proteção Integral"; desenha(r.f.geometry, {cor: pi ? "#0f8a7e" : "#5cc6b8", fundo: pi ? "rgba(15,138,126,.16)" : "rgba(92,198,184,.1)", larg: 2, traco: r.f.properties.sig === "APA" ? [12, 7] : []}); });
   regsDe(R.pc).forEach(r => desenha(r.f.geometry, {cor: "#b8c400", fundo: "rgba(184,196,0,.3)", larg: 2}));
-  [[U.rF, "#13221c", [3, 7]], [U.rL, "#e0532f", []], [U.rP, "#1f6f8b", [14, 8]]].forEach(([r, cor, traco]) => {
+  [[U.rF, sat ? "#ffffff" : "#13221c", [3, 7]], [U.rL, "#ff5a36", []], [U.rP, sat ? "#5fd0f5" : "#1f6f8b", [14, 8]]].forEach(([r, cor, traco]) => {
     if (r > 0) try { anelRaio(U.s, r).features.forEach(f => desenha(f.geometry, {cor, larg: 3, traco})); } catch (e) {} });
   R.li.forEach(r => ponto(r.f.geometry.coordinates, "#7c3aed", 6));
   R.ti.filter(r => r.tipo === "ponto").forEach(r => ponto(r.f.geometry.coordinates, "#d97706", 7));
@@ -957,7 +981,8 @@ async function mapaPNG(U, R, W = 1600, H = 1180) {
   R.ti.forEach(r => { const b = turf.bbox(r.f); const [x, y] = P([(b[0] + b[2]) / 2, (b[1] + b[3]) / 2]);
     if (x > 0 && x < W && y > 0 && y < H - 70) { g.lineWidth = 5; g.strokeStyle = "rgba(255,255,255,.9)"; g.strokeText("TI " + r.f.properties.nome, x, y); g.fillStyle = "#6b2a09"; g.fillText("TI " + r.f.properties.nome, x, y); } });
   // escala e norte
-  const kmPx = sc * kx / 111.32, alvo = [1, 2, 5, 10, 20, 25, 50, 100, 200].find(k => k * kmPx > 160) || 200, sw = alvo * kmPx;
+  const kmPx = sc / (40075.017 * Math.cos(lat0 * Math.PI / 180)), alvo = [1, 2, 5, 10, 20, 25, 50, 100, 200].find(k => k * kmPx > 160) || 200, sw = alvo * kmPx;
+  if (sat) { g.fillStyle = "rgba(255,255,255,.85)"; g.fillRect(m - 10, H - 140, sw + 20, 52); g.fillRect(W - m - 46, m - 6, 52, 86); }
   g.fillStyle = "#13221c"; g.fillRect(m, H - 100, sw, 8); g.font = "500 20px Inter, Arial, sans-serif"; g.textAlign = "left"; g.fillText(`${alvo} km`, m, H - 110);
   g.textAlign = "center"; g.font = "700 30px Inter, Arial, sans-serif"; g.fillText("N", W - m - 20, m + 30);
   g.beginPath(); g.moveTo(W - m - 20, m + 38); g.lineTo(W - m - 32, m + 72); g.lineTo(W - m - 8, m + 72); g.closePath(); g.fill();
@@ -969,16 +994,22 @@ async function mapaPNG(U, R, W = 1600, H = 1180) {
   leg.forEach(([c, t]) => { const wt = g.measureText(t).width + 50; if (lx + wt > W - m) { lx = m; ly += 26; }
     g.fillStyle = c; g.fillRect(lx, ly - 13, 18, 14); g.fillStyle = "#13221c"; g.fillText(t, lx + 24, ly); lx += wt; });
   const raios = `Raios: Portaria 60 ${U.rP ?? "—"} km (azul tracejado) · Lei 15.190 ${U.rL} km (vermelho) · livre ${U.rF} km (pontilhado)`;
-  g.font = "500 18px Inter, Arial, sans-serif"; g.fillStyle = "#5a6a63"; g.fillText(raios, m, oy - 12 > 24 ? 28 : 28);
-  const blob = await new Promise(r => cv.toBlob(r, "image/png"));
-  return {buf: await blob.arrayBuffer(), W, H};
+  g.font = "500 18px Inter, Arial, sans-serif";
+  if (sat) { g.fillStyle = "rgba(255,255,255,.85)"; g.fillRect(m - 8, 8, g.measureText(raios).width + 16, 30);
+    const cred = "Imagem: Esri, Maxar, Earthstar Geographics"; g.font = "500 15px Inter, Arial, sans-serif"; const wc = g.measureText(cred).width;
+    g.fillRect(W - wc - 20, H - 96, wc + 12, 22); g.fillStyle = "#13221c"; g.fillText(cred, W - wc - 14, H - 80); g.font = "500 18px Inter, Arial, sans-serif"; }
+  g.fillStyle = sat ? "#13221c" : "#5a6a63"; g.fillText(raios, m, 28);
+  let blob;
+  try { blob = await new Promise((ok, f) => { try { cv.toBlob(ok, "image/png"); } catch (e) { f(e); } }); } catch (e) { blob = null; }
+  if (!blob && sat) return mapaPNG(U, R, W, H, false);
+  return {buf: await blob.arrayBuffer(), W, H, sat: !!sat};
 }
 
 // ---------- Word ----------
 $("#bDoc").onclick = async () => {
   if (!ultimo || !podeSalvar()) return;
   if (!window.docx) { msgExp("Biblioteca do Word não carregou. Recarregue a página."); return; }
-  msgExp("Gerando o relatório…");
+  msgExp(!NA_CLAUDE && $("#satDoc").checked ? "Gerando o relatório (baixando a imagem de satélite)…" : "Gerando o relatório…");
   try {
     const U = ultimo, R = dadosExport(U), d = window.docx;
     const {Document, Packer, Paragraph, TextRun, HeadingLevel, Table, TableRow, TableCell, WidthType, ImageRun, AlignmentType, ShadingType, Footer, PageNumber, BorderStyle} = d;
@@ -996,7 +1027,7 @@ $("#bDoc").onclick = async () => {
     const kv = linhas => tabela(["Item", "Informação"], [32, 68], linhas);
     const reg = v => v === "sim" ? "dentro" : v === "parcial" ? "parcialmente dentro" : "fora";
     const regua = (dentro, r, ok, txtOk) => r === null || r === undefined ? "sem régua" : !dentro ? "fora" : ok === undefined ? "dentro" : ok ? "dentro · " + txtOk : "dentro · " + txtOk.replace("atende", "não atende");
-    const mapa = await mapaPNG(U, R);
+    const mapa = await mapaPNG(U, R, 1600, 1180, !NA_CLAUDE && $("#satDoc").checked);
     const larg = 620, alt = Math.round(larg * mapa.H / mapa.W);
     const filtrado = $("#soFiltro").checked;
     const ipOrd = R.ip.slice().sort((a, b) => (b.f.properties.reg - a.f.properties.reg) || a.km - b.km);
@@ -1021,7 +1052,7 @@ $("#bDoc").onclick = async () => {
       B(`Unidades de conservação federais e estaduais: ${R.uc.length} no raio de busca; ${R.uc.filter(r => r.ada).length} sobrepostas ao empreendimento (art. 43, III, exceto APA) e ${R.uc.filter(r => r.r3).length} até 3 km (referência CONAMA 428).`),
       B(`Patrimônio imaterial: ${R.ip.filter(r => r.f.properties.reg).length} bens registrados pelo IPHAN (${R.ip.filter(r => r.f.properties.reg && r.inL).length} no raio da Lei) e ${R.ip.filter(r => !r.f.properties.reg).length} identificados sem registro.`),
       new Paragraph({alignment: AlignmentType.CENTER, spacing: {before: 200, after: 60}, children: [new ImageRun({data: mapa.buf, transformation: {width: larg, height: alt}})]}),
-      P(`Figura 1 — Empreendimento, raios de análise e territórios identificados. Elaboração: ferramenta de triagem locacional, a partir de FUNAI, IBGE, FCP, INCRA, IAT, IPHAN e MMA/CNUC.`, {italics: true, size: 18, alignment: AlignmentType.CENTER}),
+      P(`Figura 1 — Empreendimento, raios de análise e territórios identificados. Elaboração: ferramenta de triagem locacional, a partir de FUNAI, IBGE, FCP, INCRA, IAT, IPHAN e MMA/CNUC${mapa.sat ? "; imagem de satélite: Esri World Imagery (Esri, Maxar, Earthstar Geographics)" : ""}.`, {italics: true, size: 18, alignment: AlignmentType.CENTER}),
       H1("4. Terras indígenas"),
       tabela(["Terra indígena", "Povo", "Fase", "km", "Rumo", "Portaria 60", "Lei 15.190", "Município/UF"], [17, 13, 13, 7, 6, 15, 15, 14],
         R.ti.map(r => { const p = r.f.properties; return [p.nome + (r.tipo === "ponto" ? " (ponto)" : r.tipo === "CAR-PCT" ? " (CAR-PCT/IAT)" : ""), p.etnia, p.fase + (p.mod && p.mod !== "Tradicionalmente ocupada" ? ` (${p.mod})` : ""), fk(r.km), r.rumo,
