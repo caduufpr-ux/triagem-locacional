@@ -1,6 +1,6 @@
 # Triagem locacional
 
-Ferramenta web de triagem locacional para licenciamento ambiental: informa-se a localização de um empreendimento (coordenada, KMZ, KML, shapefile ou GeoJSON) e a página calcula a distância até terras indígenas, aldeias, comunidades quilombolas, faxinais do Paraná e bens culturais imateriais, comparando as distâncias do Anexo I da Portaria Interministerial nº 60/2015 e do Anexo da Lei nº 15.190/2025.
+Ferramenta web de triagem locacional para licenciamento ambiental: informa-se a localização de um empreendimento (coordenada, KMZ, KML, shapefile ou GeoJSON) e a página calcula a distância até terras indígenas, aldeias, comunidades quilombolas, faxinais, pescadores artesanais, ilhéus e cipozeiros do Paraná e bens culturais imateriais, comparando as distâncias do Anexo I da Portaria Interministerial nº 60/2015 e do Anexo da Lei nº 15.190/2025.
 
 Tudo roda no navegador; nenhum dado informado sai do computador do usuário.
 
@@ -10,6 +10,7 @@ Tudo roda no navegador; nenhum dado informado sai do computador do usuário.
 - Fundação Cultural Palmares — comunidades certificadas (posição 14/04/2025)
 - INCRA — títulos expedidos às comunidades quilombolas (cruzamento por nome e município)
 - IAT (Paraná) — territórios faxinalenses no CAR de Povos e Comunidades Tradicionais (GeoPR) e ARESUR do ICMS Ecológico 2025/26
+- IAT (Paraná) — CAR de Povos e Comunidades Tradicionais (GeoPR): pescadores, ilhéus, cipozeiros, polígonos quilombolas e terras indígenas declaradas
 - IPHAN — bens imateriais (SICG)
 
 Triagem preliminar: não substitui a manifestação dos órgãos intervenientes.
