@@ -147,17 +147,32 @@
     let best = { d: limite, a: null, b: null };
     const tb = T.bb;
     const testa = (d, a, b) => { if (d < best.d) best = { d, a, b }; };
-    // ponto x ponto, ponto x segmento
+    // ponto x ponto, ponto x segmento (com poda por caixa)
+    const longe = (p, bb) => bb[0] - p[0] > best.d || p[0] - bb[2] > best.d || bb[1] - p[1] > best.d || p[1] - bb[3] > best.d;
+    const sb = S.bb;
     for (const p of S.pts) {
+      if (longe(p, tb)) continue;
       for (const q of T.pts) testa(Math.hypot(p[0] - q[0], p[1] - q[1]), p, q);
-      for (const [a, b] of T.segs) { const r = pontoSeg(p, a, b); testa(r.d, p, r.q); }
+      for (const [a, b] of T.segs) {
+        if (Math.min(a[0], b[0]) - p[0] > best.d || p[0] - Math.max(a[0], b[0]) > best.d || Math.min(a[1], b[1]) - p[1] > best.d || p[1] - Math.max(a[1], b[1]) > best.d) continue;
+        const r = pontoSeg(p, a, b); testa(r.d, p, r.q); }
     }
-    for (const q of T.pts) for (const [a, b] of S.segs) { const r = pontoSeg(q, a, b); testa(r.d, r.q, q); }
+    for (const q of T.pts) {
+      if (longe(q, sb)) continue;
+      for (const [a, b] of S.segs) {
+        if (Math.min(a[0], b[0]) - q[0] > best.d || q[0] - Math.max(a[0], b[0]) > best.d || Math.min(a[1], b[1]) - q[1] > best.d || q[1] - Math.max(a[1], b[1]) > best.d) continue;
+        const r = pontoSeg(q, a, b); testa(r.d, r.q, q); }
+    }
     // segmento x segmento (com poda por caixa)
+    // ordena os segmentos do alvo por x mínimo para varrer só a faixa útil
+    const TS = T.segs.length > 64 ? (T._ord || (T._ord = T.segs.map(([c, d]) => [c, d, Math.min(c[0], d[0]), Math.max(c[0], d[0])]).sort((u, v) => u[2] - v[2]))) : null;
+    let maxW = 0; if (TS) { if (T._w === undefined) { for (const t of TS) maxW = Math.max(maxW, t[3] - t[2]); T._w = maxW; } maxW = T._w; }
+    const prim = x => { let lo = 0, hi = TS.length; while (lo < hi) { const m = (lo + hi) >> 1; if (TS[m][2] < x) lo = m + 1; else hi = m; } return lo; };
     for (const [a, b] of S.segs) {
       const sx0 = Math.min(a[0], b[0]), sx1 = Math.max(a[0], b[0]), sy0 = Math.min(a[1], b[1]), sy1 = Math.max(a[1], b[1]);
       if (tb[0] - sx1 > best.d || sx0 - tb[2] > best.d || tb[1] - sy1 > best.d || sy0 - tb[3] > best.d) continue;
-      for (const [c, d] of T.segs) {
+      const lista = TS ? (() => { const out = []; for (let i = prim(sx0 - best.d - maxW); i < TS.length && TS[i][2] <= sx1 + best.d; i++) out.push(TS[i]); return out; })() : T.segs;
+      for (const [c, d] of lista) {
         if (Math.min(c[0], d[0]) - sx1 > best.d || sx0 - Math.max(c[0], d[0]) > best.d ||
             Math.min(c[1], d[1]) - sy1 > best.d || sy0 - Math.max(c[1], d[1]) > best.d) continue;
         if (cruza(a, b, c, d)) return { d: 0, a, b: a };
@@ -209,7 +224,8 @@
 
   /** O sítio está dentro do polígono (lon/lat)? "sim" | "parcial" | "não". */
   function dentroRegiao(sitio, geom) {
-    const pr = partes(geom), vs = sitio.p.pts.concat(...sitio.p.linhas, ...sitio.p.polis.map(r => r[0]));
+    const pr = partes(geom); let vs = sitio.p.pts.concat(...sitio.p.linhas, ...sitio.p.polis.map(r => r[0]));
+    if (vs.length > 400) { const passo = vs.length / 400; vs = Array.from({length: 400}, (_, i) => vs[Math.floor(i * passo)]).concat(sitio.p.linhas.map(l => l[l.length - 1])); }
     const dentro = v => pr.polis.some(pl => dentroPoli(v, pl));
     const n = vs.filter(dentro).length;
     return n === vs.length ? "sim" : n ? "parcial" : "não";

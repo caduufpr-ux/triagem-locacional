@@ -400,7 +400,7 @@ async function lerArquivo(f) {
     const b = Triagem.prepararSitio(geomsArquivo).bb;
     if (b[0] < -75 || b[2] > -28 || b[1] < -35 || b[3] > 7) throw new Error("as coordenadas do arquivo não caem no Brasil (verifique a projeção; o shapefile precisa do .prj)");
     $("#arqnome").textContent = `Arquivo: ${f.name} — ${geomsArquivo.length} geometria(s). O campo de coordenadas será ignorado.`;
-    analisar();
+    rodar();
   } catch (e) { geomsArquivo = null; $("#arqnome").textContent = ""; $("#erro").textContent = "Não consegui ler o arquivo: " + e.message; }
 }
 function limpar2D(g) {
@@ -436,7 +436,14 @@ preencherRaios();
 // ---------- análise ----------
 const HOM = new Set(["Homologada", "Encaminhada RI", "Regularizada"]);
 let ultimo = null;
-$("#form").onsubmit = e => { e.preventDefault(); analisar(); };
+$("#form").onsubmit = e => { e.preventDefault(); rodar(); };
+/** Roda a análise depois de mostrar o aviso (arquivos grandes levam alguns segundos). */
+function rodar() {
+  const b = $("#btn"); if (b.dataset.ocupado) return;
+  b.dataset.ocupado = "1"; b.disabled = true; b.textContent = "Analisando…";
+  setTimeout(() => { try { analisar(); } catch (e) { console.error(e); $("#erro").textContent = "Erro na análise: " + e.message; }
+    finally { delete b.dataset.ocupado; b.disabled = false; b.textContent = "Analisar"; } }, 40);
+}
 
 function tag(dentro, raio) {
   if (raio === null || raio === "" || isNaN(raio)) return `<span class="tag out">sem régua</span>`;
@@ -527,7 +534,7 @@ function render(U) {
     .concat(s.p.polis.map(c => ({type: "Feature", geometry: {type: "Polygon", coordinates: c}})))};
   const aneis = [[rF, getComputedStyle(document.body).color, "3 6", "raio livre"], [rL, "#e0532f", "", "Lei 15.190"], [rP, "#1f6f8b", "10 5", "Portaria 60"]];
   aneis.forEach(([r, cor, dash, nome], i) => { if (r > 0) {
-    try { L.geoJSON(turf.buffer(sitioUnido(s, r), r, {units: "kilometers", steps: 16}), {style: {color: cor, weight: 2, dashArray: dash, fillOpacity: 0}, interactive: false})
+    try { L.geoJSON(anelRaio(s, r), {style: {color: cor, weight: 2, dashArray: dash, fillOpacity: 0}, interactive: false})
       .addTo(GR[["rf", "rl", "rp"][i]]); } catch (e) {}
   } });
   const homT = r => HOM.has(r.f.properties.fase) || r.f.properties.mod === "Interditada";
@@ -555,8 +562,8 @@ function render(U) {
     ipr: R.ip.filter(r => r.f.properties.reg).length, ipi: R.ip.filter(r => !r.f.properties.reg).length};
   aplicarCamadas();
   const sl = L.geoJSON(site, {style: {color: "#e0532f", weight: 4, fillOpacity: .25},
-    pointToLayer: (f, ll) => L.circleMarker(ll, {radius: 9, color: "#fff", weight: 3, fillColor: "#e0532f", fillOpacity: 1})}).addTo(GR.site);
-  try { mapa.fitBounds(L.geoJSON(turf.buffer(sitioUnido(s, rF), rF, {units: "kilometers", steps: 8})).getBounds(), {padding: [10, 10]}); } catch (e) { mapa.fitBounds(sl.getBounds()); }
+    pointToLayer: (f, ll) => s.p.pts.length > 30 ? L.circleMarker(ll, {radius: 3, color: "#e0532f", weight: 1, fillColor: "#e0532f", fillOpacity: 1}) : L.circleMarker(ll, {radius: 9, color: "#fff", weight: 3, fillColor: "#e0532f", fillOpacity: 1})}).addTo(GR.site);
+  try { const b = caixaRaio(s, rF); mapa.fitBounds([[b[1], b[0]], [b[3], b[2]]], {padding: [10, 10]}); } catch (e) { mapa.fitBounds(sl.getBounds()); }
 
   // resumo
   $("#resumo").hidden = false; $("#grupos").hidden = false;
@@ -674,15 +681,48 @@ function tabelas(U, so) {
 
 
 
+/** Anel (buffer) de r km em torno do empreendimento, para desenho; calculado uma vez por análise. */
+function anelRaio(s, r) {
+  s._aneis = s._aneis || {};
+  if (s._aneis[r]) return s._aneis[r];
+  const fc = turf.buffer(sitioUnido(s, r), r, {units: "kilometers", steps: 24});
+  let u = null; for (const f of fc.features) { try { u = u ? turf.union(u, f) : f; } catch (e) { u = u || f; } }
+  return (s._aneis[r] = {type: "FeatureCollection", features: u ? [u] : []});
+}
+/** Caixa do empreendimento expandida em r km (sem buffer). */
+function caixaRaio(s, r) { const [x0, y0, x1, y1] = s.bb, la = (y0 + y1) / 2, dy = r / 110.6, dx = r / (111.3 * Math.cos(la * Math.PI / 180)); return [x0 - dx, y0 - dy, x1 + dx, y1 + dy]; }
 function sitioUnido(s, rKm) {
-  const f = [];
-  if (s.p.pts.length) f.push({type: "Feature", properties: {}, geometry: {type: "MultiPoint", coordinates: s.p.pts}});
-  if (s.p.linhas.length) f.push({type: "Feature", properties: {}, geometry: {type: "MultiLineString", coordinates: s.p.linhas}});
-  if (s.p.polis.length) f.push({type: "Feature", properties: {}, geometry: {type: "MultiPolygon", coordinates: s.p.polis}});
-  const fc = {type: "FeatureCollection", features: f};
-  // só para desenhar os anéis: simplifica proporcionalmente ao raio (1/100 do raio), sem afetar os cálculos
-  if (rKm) { try { return turf.simplify(fc, {tolerance: rKm / 111 / 100, highQuality: false}); } catch (e) {} }
-  return fc;
+  if (!rKm) {
+    const f = [];
+    if (s.p.pts.length) f.push({type: "Feature", properties: {}, geometry: {type: "MultiPoint", coordinates: s.p.pts}});
+    if (s.p.linhas.length) f.push({type: "Feature", properties: {}, geometry: {type: "MultiLineString", coordinates: s.p.linhas}});
+    if (s.p.polis.length) f.push({type: "Feature", properties: {}, geometry: {type: "MultiPolygon", coordinates: s.p.polis}});
+    return {type: "FeatureCollection", features: f};
+  }
+  // só para desenhar os anéis (as distâncias não usam isto): simplifica na escala do raio, remove trechos de linha repetidos
+  // (arquivos com a mesma rodovia em várias pastas) e pontos que já estão junto de uma linha ou de outro ponto
+  const tol = rKm / 111 / 30, cel = tol, key = c => Math.round(c[0] / cel) + "," + Math.round(c[1] / cel);
+  const f = [], ocup = new Set();
+  if (s.p.polis.length) { let mp = {type: "Feature", properties: {}, geometry: {type: "MultiPolygon", coordinates: s.p.polis}};
+    try { mp = turf.simplify(mp, {tolerance: tol, highQuality: false}); } catch (e) {} f.push(mp); }
+  if (s.p.linhas.length) {
+    let ml = {type: "Feature", properties: {}, geometry: {type: "MultiLineString", coordinates: s.p.linhas}};
+    try { ml = turf.simplify(ml, {tolerance: tol, highQuality: false}); } catch (e) {}
+    const vistos = new Set(), out = [];
+    ml.geometry.coordinates.forEach(l => { let cur = [];
+      for (let i = 1; i < l.length; i++) { const a = key(l[i - 1]), b = key(l[i]); ocup.add(a); ocup.add(b);
+        if (a === b) continue; const e = a < b ? a + "|" + b : b + "|" + a;
+        if (vistos.has(e)) { if (cur.length > 1) out.push(cur); cur = []; continue; }
+        vistos.add(e); if (!cur.length) cur.push(l[i - 1]); cur.push(l[i]); }
+      if (cur.length > 1) out.push(cur); });
+    if (out.length) f.push({type: "Feature", properties: {}, geometry: {type: "MultiLineString", coordinates: out}});
+  }
+  if (s.p.pts.length) {
+    const c2 = rKm / 111 / 15, k2 = c => Math.round(c[0] / c2) + "," + Math.round(c[1] / c2), oc2 = new Set([...ocup].map(k => { const [x, y] = k.split(",").map(Number); return Math.round(x * cel / c2) + "," + Math.round(y * cel / c2); }));
+    const ps = s.p.pts.filter(c => { const k = k2(c); if (oc2.has(k)) return false; oc2.add(k); return true; });
+    if (ps.length) f.push({type: "Feature", properties: {}, geometry: {type: "MultiPoint", coordinates: ps}});
+  }
+  return {type: "FeatureCollection", features: f};
 }
 // ---------- exportação KML (zip) ----------
 function kmlResultado(U) {
@@ -707,7 +747,7 @@ function kmlResultado(U) {
   const {R, s, rP, rL, rF} = U, sim = b => b ? "dentro" : "fora", km = r => r.km.toFixed(2).replace(".", ",") + " km";
   const site = s.p.pts.map(c => ({type: "Point", coordinates: c})).concat(s.p.linhas.map(c => ({type: "LineString", coordinates: c})), s.p.polis.map(c => ({type: "Polygon", coordinates: c})));
   const fc = sitioUnido(s);
-  const anel = (r, nome, estilo) => { try { return r > 0 ? turf.buffer(sitioUnido(s, r), r, {units: "kilometers", steps: 64}).features.map(f => pm(`${nome}: ${String(r).replace(".", ",")} km`, estilo, f.geometry)).join("") : ""; } catch (e) { return ""; } };
+  const anel = (r, nome, estilo) => { try { return r > 0 ? anelRaio(s, r).features.map(f => pm(`${nome}: ${String(r).replace(".", ",")} km`, estilo, f.geometry)).join("") : ""; } catch (e) { return ""; } };
   const doc = `<?xml version="1.0" encoding="UTF-8"?><kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>${x("Triagem locacional — " + (U.desc || U.tipo))}</name>
 <description>${x(`Gerado na ferramenta de triagem locacional em ${new Date().toLocaleDateString("pt-BR")}. Raios: Portaria 60/2015 ${rP ?? "não previsto"} km; Lei 15.190/2025 ${rL} km; livre ${rF} km. Bases: FUNAI, IBGE (Censo 2022), Fundação Cultural Palmares, INCRA (lista de títulos) e IPHAN/SICG. Geometrias simplificadas (TIs: desvio máx. ~17 m).`)}</description>
 ${est("emp", "ff2f53e0", "402f53e0", 4, "ff2f53e0")}${est("rp", "ff8b6f1f", "00000000", 3)}${est("rl", "ff2f53e0", "00000000", 3)}${est("rf", "ffffffff", "00000000", 2)}
@@ -874,7 +914,7 @@ $("#bXls").onclick = async () => {
 async function mapaPNG(U, R, W = 1600, H = 1180) {
   const cv = document.createElement("canvas"); cv.width = W; cv.height = H;
   const g = cv.getContext("2d"), m = 40;
-  let bb; try { bb = turf.bbox(turf.buffer(sitioUnido(U.s, U.rF), U.rF, {units: "kilometers", steps: 8})); } catch (e) { bb = U.s.bb; }
+  const bb = caixaRaio(U.s, U.rF);
   const lat0 = (bb[1] + bb[3]) / 2, kx = Math.cos(lat0 * Math.PI / 180);
   const sc = Math.min((W - 2 * m) / ((bb[2] - bb[0]) * kx), (H - 2 * m - 70) / (bb[3] - bb[1]));
   const ox = (W - (bb[2] - bb[0]) * kx * sc) / 2, oy = (H - 70 - (bb[3] - bb[1]) * sc) / 2;
@@ -902,7 +942,7 @@ async function mapaPNG(U, R, W = 1600, H = 1180) {
   R.uc.filter(r => r.f.properties.tipo !== "ponto").forEach(r => { const pi = r.f.properties.grupo === "Proteção Integral"; desenha(r.f.geometry, {cor: pi ? "#0f8a7e" : "#5cc6b8", fundo: pi ? "rgba(15,138,126,.16)" : "rgba(92,198,184,.1)", larg: 2, traco: r.f.properties.sig === "APA" ? [12, 7] : []}); });
   regsDe(R.pc).forEach(r => desenha(r.f.geometry, {cor: "#b8c400", fundo: "rgba(184,196,0,.3)", larg: 2}));
   [[U.rF, "#13221c", [3, 7]], [U.rL, "#e0532f", []], [U.rP, "#1f6f8b", [14, 8]]].forEach(([r, cor, traco]) => {
-    if (r > 0) try { turf.buffer(sitioUnido(U.s, r), r, {units: "kilometers", steps: 16}).features.forEach(f => desenha(f.geometry, {cor, larg: 3, traco})); } catch (e) {} });
+    if (r > 0) try { anelRaio(U.s, r).features.forEach(f => desenha(f.geometry, {cor, larg: 3, traco})); } catch (e) {} });
   R.li.forEach(r => ponto(r.f.geometry.coordinates, "#7c3aed", 6));
   R.ti.filter(r => r.tipo === "ponto").forEach(r => ponto(r.f.geometry.coordinates, "#d97706", 7));
   const corQ = {a: "#0b4f6c", b: "#2a8fb3", c: "#93c3d4"};
@@ -911,7 +951,7 @@ async function mapaPNG(U, R, W = 1600, H = 1180) {
   R.uc.filter(r => r.f.properties.tipo === "ponto").forEach(r => ponto(r.f.geometry.coordinates, r.f.properties.grupo === "Proteção Integral" ? "#0f8a7e" : "#5cc6b8", 6));
   U.s.p.polis.forEach(c => desenha({type: "Polygon", coordinates: c}, {cor: "#e0532f", fundo: "rgba(224,83,47,.3)", larg: 3}));
   U.s.p.linhas.forEach(c => desenha({type: "LineString", coordinates: c}, {cor: "#e0532f", larg: 5}));
-  U.s.p.pts.forEach(c => ponto(c, "#e0532f", 11));
+  U.s.p.pts.forEach(c => ponto(c, "#e0532f", U.s.p.pts.length > 30 ? 4 : 11));
   // rótulos das TIs
   g.font = "600 22px Inter, Arial, sans-serif"; g.textAlign = "center";
   R.ti.forEach(r => { const b = turf.bbox(r.f); const [x, y] = P([(b[0] + b[2]) / 2, (b[1] + b[3]) / 2]);
