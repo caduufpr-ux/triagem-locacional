@@ -123,6 +123,12 @@ header p{margin:8px 0 0;max-width:62ch;color:#bcd2c6}
 .card span{font-size:14px;color:var(--mute)}
 .card .sub{font-size:13px;margin-top:8px;color:var(--ink);line-height:1.4}
 .card .sub em{font-style:normal;font-weight:600;color:var(--acc)}
+.exportar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:12px;padding:12px 14px;background:var(--card);border:1px solid var(--line);border-radius:14px}
+.exportar button{font-weight:600}
+.exportar #bXls,.exportar #bDoc{background:var(--acc);border-color:var(--acc);color:#fff}
+.chk{display:inline-flex;align-items:center;gap:6px;font-size:14px;min-height:44px;cursor:pointer}
+.chk input{width:18px;height:18px;accent-color:var(--acc)}
+#msgExp{flex-basis:100%}
 #faixaBox{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 16px 10px;margin-top:12px}
 #faixaBox h3{font-size:20px}
 #faixa{width:100%;display:block;margin-top:6px}
@@ -148,12 +154,19 @@ nav.grp.scroll{border:0;border-radius:0;background:var(--bg)}
   <p class="nota" id="local"></p>
   <div class="sat" id="sat"></div>
   <div class="cards" id="cards"></div>
+  <div class="exportar" id="expBar" hidden>
+    <span class="flab">Exportar resultado</span>
+    <button type="button" id="bXls">Planilha Excel</button>
+    <button type="button" id="bDoc">Relatório Word</button>
+    <button type="button" id="bKml">KMZ (Google Earth)</button>
+    <label class="chk"><input type="checkbox" id="soFiltro"> aplicar os filtros das tabelas</label>
+    <span id="msgExp" class="nota" role="status"></span>
+  </div>
   <div id="faixaBox"><h3>Régua de distâncias</h3><p class="nota" style="margin:2px 0 0">Cada ponto é um território, localidade ou bem, posicionado pela distância ao empreendimento. Passe o mouse para ver o nome.</p><svg id="faixa" role="img" aria-label="Distâncias dos itens encontrados até o empreendimento"></svg></div>
   <details id="txtBox">
     <summary>Texto de enquadramento <span class="nota">— rascunho para propostas e notas técnicas</span></summary>
     <div class="acoes">
       <button id="bTxt" type="button">Copiar texto</button>
-      <button id="bXls" type="button" hidden>Baixar planilha Excel</button>
       <span id="msgAcao" class="nota" role="status" style="align-self:center"></span>
     </div>
     <div id="texto"></div>
@@ -228,6 +241,7 @@ footer ul{margin:0;padding-left:18px}
 <script src="lib/togeojson.umd.js"></script>
 <script src="lib/shp.min.js"></script>
 <script src="lib/xlsx.mini.min.js"></script>
+<script src="lib/docx.umd.js"></script>
 <script src="engine.js"></script>
 <script>
 {
@@ -481,8 +495,7 @@ function render(U) {
   $("#sat").innerHTML = `<span class="flab">Satélite</span>
     <a href="https://earth.google.com/web/@${la.toFixed(5)},${lo.toFixed(5)},300a,40000d,35y,0h,0t,0r" target="_blank" rel="noopener">Abrir local no Google Earth</a>
     <a href="https://www.google.com/maps/@${la.toFixed(5)},${lo.toFixed(5)},12z/data=!3m1!1e3" target="_blank" rel="noopener">Abrir no Google Maps (satélite)</a>
-    ${podeSalvar() ? `<button type="button" id="bKml">Baixar resultado em ${downloads ? "KML" : "KMZ"} (para o Google Earth)</button>` : ""}
-    <span class="nota">${NA_CLAUDE ? "Nesta versão (claude.ai) a página não pode exibir imagem de satélite, porque a plataforma bloqueia imagens externas. O KML leva o empreendimento, os raios e tudo o que foi encontrado para o Google Earth." : "Use os botões Satélite/Ruas no canto do mapa para trocar o fundo. O KMZ leva o empreendimento, os raios e tudo o que foi encontrado para o Google Earth."}</span>`;
+    <span class="nota">${NA_CLAUDE ? "Nesta versão (claude.ai) a página não pode exibir imagem de satélite, porque a plataforma bloqueia imagens externas. Para ver o resultado sobre o satélite, use o botão KML em Exportar resultado e abra no Google Earth." : "Use os botões Satélite/Ruas no canto do mapa para trocar o fundo. Para levar o resultado ao Google Earth, use o botão KMZ em Exportar resultado."}</span>`;
   const c = (n, t, sub, cor) => `<div class="card" style="--c:${cor}"><b>${n}</b><span>${esc(t)}</span>${sub ? `<div class="sub">${sub}</div>` : ""}</div>`;
   const nTI = R.ti.length, tiP = R.ti.filter(r => r.inP && r.okP).length, tiL = R.ti.filter(r => r.inL && r.okL).length;
   const ipReg = R.ip.filter(r => r.f.properties.reg);
@@ -616,9 +629,9 @@ ${pasta("Patrimônio imaterial (IPHAN)", [pasta("Registrados pelo IPHAN", R.ip.f
 }
 document.addEventListener("click", async e => {
   if (!e.target.closest("#bKml") || !ultimo || !podeSalvar()) return;
-  const msg = t => { const n = $("#sat .nota"); if (n) n.textContent = t; };
+  const msg = t => $("#msgExp").textContent = t;
   try {
-    const z = new JSZip(); z.file(downloads ? "triagem_locacional.kml" : "doc.kml", kmlResultado(ultimo));
+    const z = new JSZip(); z.file(downloads ? "triagem_locacional.kml" : "doc.kml", kmlResultado({...ultimo, R: dadosExport(ultimo)}));
     const blob = await z.generateAsync({type: "blob", compression: "DEFLATE"});
     const data = new Date().toLocaleDateString("pt-BR").replace(/\//g, "-");
     if (downloads) { await salvar(`Triagem locacional KML ${data}.zip`, blob); msg("Arquivo salvo. Descompacte o .zip e abra o arquivo .kml no Google Earth."); }
@@ -669,7 +682,7 @@ function textoEnquadramento(U) {
   p.push(`Comunidades quilombolas tituladas no raio da Lei: ${lista(lqA, r => `${r.f.properties.nome} (${fk(r.km)})`)}. Com RTID ou etapa posterior no raio da Portaria: ${lista(lqB, r => `${r.f.properties.nome} (${fk(r.km)})`)}.`);
   p.push(`Comunidades e localidades quilombolas no raio de ${fk(rF)} (IBGE, 2022; Fundação Cultural Palmares, 2025): ${R.lq.length ? R.lq.length + " — " + lista(R.lq, r => `${r.f.properties.nome} (${r.sit.charAt(0).toLowerCase() + r.sit.slice(1)}, ${fk(r.km)}${r.f.properties.loc === "município" ? ", pelo município" : ""})`) : "nenhum registro"}. A etapa de titulação deve ser confirmada no INCRA.`);
   p.push(`Bens imateriais registrados com área de ocorrência no raio da Lei: ${lista(ipL, r => `${r.f.properties.nome} (${fk(r.km)})`)}. Bens no raio de ${fk(rF)}, incluindo os identificados pelo IPHAN sem registro: ${R.ip.length}.`);
-  p.push(`Bases: FUNAI (terras indígenas), IBGE (Censo 2022, localidades indígenas e quilombolas; limites da Amazônia Legal e biomas) e IPHAN/SICG (bens imateriais), consultadas em 16/12/2026. A ausência de registro nas bases não afasta a presença de comunidades no território; esta triagem não substitui a manifestação dos órgãos intervenientes.`);
+  p.push(`Bases: FUNAI (terras indígenas), IBGE (Censo 2022, localidades indígenas e quilombolas; limites da Amazônia Legal e biomas), Fundação Cultural Palmares (comunidades certificadas, posição de 14/04/2025), INCRA (lista de títulos expedidos) e IPHAN/SICG (bens imateriais), consultadas em 16/12/2026. A ausência de registro nas bases não afasta a presença de comunidades no território; esta triagem não substitui a manifestação dos órgãos intervenientes.`);
   return p.join("\n\n");
 }
 
@@ -679,33 +692,212 @@ $("#bTxt").onclick = async () => {
   catch (e) { $("#msgAcao").textContent = "Não foi possível copiar automaticamente — selecione o texto abaixo."; }
 };
 let downloads = null;
-if (NA_CLAUDE) claude.use("downloads").then(d => { downloads = d; $("#bXls").hidden = !d; if (d && ultimo) render(ultimo); }).catch(() => {});
-else $("#bXls").hidden = false;
+const mostrarExport = () => { $("#expBar").hidden = !podeSalvar(); $("#bKml").textContent = downloads ? "KML (Google Earth)" : "KMZ (Google Earth)"; };
+if (NA_CLAUDE) claude.use("downloads").then(d => { downloads = d; mostrarExport(); }).catch(() => {});
 const podeSalvar = () => !!downloads || !NA_CLAUDE;
+mostrarExport();
 async function salvar(nome, blob) {
   if (downloads) return downloads.save({filename: nome, data: blob});
   const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = nome;
   document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
 }
+const hojeArq = () => new Date().toLocaleDateString("pt-BR").replace(/\//g, "-");
+const nomeArq = t => t.replace(/[^\p{L}\p{N} ._-]+/gu, " ").replace(/\s+/g, " ").trim().slice(0, 60);
+const msgExp = t => $("#msgExp").textContent = t;
+const errExp = e => msgExp(e && e.code === "declined" ? "Download cancelado." : "Não foi possível salvar o arquivo aqui.");
+
+/** Resultado a exportar: tudo, ou só o que passa pelos filtros das tabelas. */
+function dadosExport(U) {
+  const R = U.R;
+  if (!$("#soFiltro").checked) return R;
+  return {ti: filtrar("ti", R.ti), li: filtrar("li", R.li), lq: filtrar("lq", R.lq), ip: filtrar("ip", R.ip)};
+}
+const simN = b => b ? "dentro" : "fora";
+const FONTES = [
+  "FUNAI — terras indígenas (geoserver; polígonos e pontos), baixadas em 16/12/2026; polígonos simplificados com desvio máximo de ~17 m.",
+  "IBGE — Censo 2022: localidades indígenas e localidades quilombolas; limites da Amazônia Legal (2024); Biomas do Brasil 1:250.000; malhas de UF e municípios (2024).",
+  "Fundação Cultural Palmares — comunidades certificadas (posição de 14/04/2025), com processo no INCRA e etapa informada.",
+  "INCRA — lista de títulos expedidos às comunidades quilombolas; cruzamento por nome e município (conferir antes de usar). Polígonos do Acervo Fundiário não incorporados (fora do ar em 16/12/2026).",
+  "IPHAN — bens imateriais do SICG; só os registrados como Patrimônio Cultural do Brasil (Decreto nº 3.551/2000) entram na régua da Lei 15.190/2025.",
+];
+const CRITERIOS = [
+  "Portaria Interministerial nº 60/2015, Anexo I: distâncias por tipologia, Amazônia Legal / demais regiões. Terra indígena: RCID aprovado em diante (art. 2º, XII); terra quilombola: RTID publicado (art. 2º, XIII). O art. 3º, § 3º admite limites diferentes, justificadamente.",
+  "Lei nº 15.190/2025, Anexo: distâncias por tipologia, bioma Amazônia (IBGE) / demais regiões. Art. 43, I: TI com demarcação homologada (aqui: Homologada, Encaminhada RI e Regularizada), área interditada por presença de isolados e área quilombola titulada; art. 43, II: bens culturais acautelados. Dispositivos questionados no STF (ADIs 7913, 7916 e 7919).",
+  "Distâncias calculadas da geometria do empreendimento até o limite mais próximo de cada território ou área de ocorrência (0 = sobreposição), no elipsoide GRS80/SIRGAS 2000.",
+  "Triagem preliminar a partir de bases públicas: a ausência de registro não afasta a presença de comunidades no território, e o resultado não substitui a manifestação da FUNAI, do INCRA, da Fundação Cultural Palmares ou do IPHAN.",
+];
+
+// ---------- Excel ----------
 $("#bXls").onclick = async () => {
   if (!ultimo || !podeSalvar()) return;
-  const U = ultimo, R = U.R, wb = XLSX.utils.book_new(), sim = b => b ? "dentro" : "fora";
-  const aba = (nome, linhas) => XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(linhas.length ? linhas : [{"Resultado": "nenhum registro no raio"}]), nome);
-  aba("Resumo", [{"Item": "Tipologia", "Valor": U.tipo}, {"Item": "Entrada", "Valor": U.entrada}, {"Item": "Município(s)", "Valor": U.muns.join(", ")},
+  const U = ultimo, R = dadosExport(U), wb = XLSX.utils.book_new();
+  const aba = (nome, linhas) => {
+    const ws = XLSX.utils.json_to_sheet(linhas.length ? linhas : [{"Resultado": "nenhum registro"}]);
+    const cols = Object.keys(linhas[0] || {"Resultado": 1});
+    ws["!cols"] = cols.map(c => ({wch: Math.min(60, Math.max(c.length, ...linhas.slice(0, 300).map(l => String(l[c] ?? "").length)) + 2)}));
+    if (linhas.length) ws["!autofilter"] = {ref: ws["!ref"]};
+    XLSX.utils.book_append_sheet(wb, ws, nome);
+  };
+  aba("Resumo", [
+    {"Item": "Tipologia", "Valor": U.tipo}, {"Item": "Entrada", "Valor": U.entrada}, {"Item": "Município(s)", "Valor": U.muns.join(", ")},
     {"Item": "Amazônia Legal", "Valor": U.regiao.al}, {"Item": "Bioma Amazônia", "Valor": U.regiao.bio},
-    {"Item": "Raio Portaria 60 (km)", "Valor": U.rP ?? "não previsto"}, {"Item": "Raio Lei 15.190 (km)", "Valor": U.rL}, {"Item": "Raio livre (km)", "Valor": U.rF},
-    {"Item": "Texto", "Valor": $("#texto").textContent}]);
+    {"Item": "Raio Portaria 60/2015 (km)", "Valor": U.rP ?? "não previsto"}, {"Item": "Raio Lei 15.190/2025 (km)", "Valor": U.rL}, {"Item": "Raio livre (km)", "Valor": U.rF},
+    {"Item": "Filtros das tabelas aplicados", "Valor": $("#soFiltro").checked ? "sim" : "não"},
+    {"Item": "Terras indígenas", "Valor": R.ti.length}, {"Item": "Localidades indígenas", "Valor": R.li.length},
+    {"Item": "Comunidades/localidades quilombolas", "Valor": R.lq.length}, {"Item": "Bens imateriais", "Valor": R.ip.length},
+    {"Item": "Gerado em", "Valor": new Date().toLocaleString("pt-BR")}]);
   aba("Terras indígenas", R.ti.map(r => { const p = r.f.properties; return {"Terra indígena": p.nome, "Povo": p.etnia, "Fase": p.fase, "Modalidade": p.mod, "Geometria": r.tipo, "Distância (km)": +r.km.toFixed(3), "Rumo": r.rumo,
-    "Portaria 60": sim(r.inP), "Fase atende Portaria": r.okP ? "sim" : "não", "Lei 15.190": sim(r.inL), "Fase atende Lei": r.okL ? "sim" : "não", "Município": p.mun, "UF": p.uf, "Atos": p.atos, "Fonte": "FUNAI"}; }));
-  aba("Localidades indígenas", R.li.map(r => { const p = r.f.properties; return {"Localidade": p.nome, "Terra indígena": p.ti || "fora de TI", "Fase da TI": p.fase, "Distância (km)": +r.km.toFixed(3), "Rumo": r.rumo, "Portaria 60": sim(r.inP), "Lei 15.190": sim(r.inL), "Município": p.mun, "UF": p.uf, "Fonte": "IBGE, Censo 2022"}; }));
-  aba("Quilombolas", R.lq.map(r => { const p = r.f.properties; return {"Comunidade": p.nome, "Situação": r.sit, "Território (IBGE)": p.tq, "Certificação FCP": p.cert, "Processo FCP": p.fcp, "Processo INCRA": p.incra, "Título (lista INCRA)": p.titulo, "Etapa (lista FCP)": p.etapa, "Localização": p.loc, "Distância (km)": +r.km.toFixed(3), "Rumo": r.rumo, "Portaria 60": sim(r.inP), "Atende Portaria (RTID)": r.okP ? "sim" : "não", "Lei 15.190": sim(r.inL), "Atende Lei (título)": r.okL ? "sim" : "não", "Município": p.mun, "UF": p.uf, "Fonte": p.loc === "ponto" ? "IBGE, Censo 2022 + FCP" : "FCP (pelo município)"}; }));
-  aba("Patrimônio imaterial", R.ip.map(r => { const p = r.f.properties; return {"Bem": p.nome, "Livro": p.livro, "Situação": p.reg ? "Registrado pelo IPHAN (Decreto 3.551/2000)" : ROT_ID, "Observação": p.obs, "Distância (km)": +r.km.toFixed(3), "Rumo": r.rumo, "Portaria 60": sim(r.inP), "Lei 15.190": sim(r.inL), "Localização": p.local, "Fonte": "IPHAN/SICG"}; }));
+    "Portaria 60": simN(r.inP), "Fase atende Portaria": r.okP ? "sim" : "não", "Lei 15.190": simN(r.inL), "Fase atende Lei": r.okL ? "sim" : "não", "Município": p.mun, "UF": p.uf, "Atos": p.atos, "Fonte": "FUNAI"}; }));
+  aba("Localidades indígenas", R.li.map(r => { const p = r.f.properties; return {"Localidade": p.nome, "Terra indígena": p.ti || "fora de TI", "Fase da TI": p.fase, "Distância (km)": +r.km.toFixed(3), "Rumo": r.rumo, "Portaria 60": simN(r.inP), "Lei 15.190": simN(r.inL), "Município": p.mun, "UF": p.uf, "Fonte": "IBGE, Censo 2022"}; }));
+  aba("Quilombolas", R.lq.map(r => { const p = r.f.properties; return {"Comunidade": p.nome, "Situação": r.sit, "Território (IBGE)": p.tq, "Certificação FCP": p.cert, "Processo FCP": p.fcp, "Processo INCRA": p.incra, "Título (lista INCRA)": p.titulo, "Etapa (lista FCP)": p.etapa, "Localização": p.loc, "Distância (km)": +r.km.toFixed(3), "Rumo": r.rumo, "Portaria 60": simN(r.inP), "Atende Portaria (RTID)": r.okP ? "sim" : "não", "Lei 15.190": simN(r.inL), "Atende Lei (título)": r.okL ? "sim" : "não", "Município": p.mun, "UF": p.uf, "Fonte": p.loc === "ponto" ? "IBGE, Censo 2022 + FCP" : "FCP (pelo município)"}; }));
+  aba("Patrimônio imaterial", R.ip.map(r => { const p = r.f.properties; return {"Bem": p.nome, "Livro": p.livro, "Situação": p.reg ? "Registrado pelo IPHAN (Decreto 3.551/2000)" : ROT_ID, "Observação": p.obs, "Distância (km)": +r.km.toFixed(3), "Rumo": r.rumo, "Portaria 60": simN(r.inP), "Lei 15.190": simN(r.inL), "Localização": p.local, "Fonte": "IPHAN/SICG"}; }));
+  aba("Bases e critérios", FONTES.map(t => ({"Tipo": "Base", "Descrição": t})).concat(CRITERIOS.map(t => ({"Tipo": "Critério", "Descrição": t}))));
   try {
     const buf = XLSX.write(wb, {type: "array", bookType: "xlsx"});
-    await salvar(`Triagem locacional ${new Date().toLocaleDateString("pt-BR").replace(/\//g, "-")}.xlsx`, new Blob([buf]));
-    $("#msgAcao").textContent = "Planilha salva.";
-  } catch (e) { $("#msgAcao").textContent = e && e.code === "declined" ? "Download cancelado." : "Não foi possível salvar a planilha aqui."; }
+    await salvar(`Triagem locacional - ${nomeArq(U.tipo)} - ${hojeArq()}.xlsx`, new Blob([buf]));
+    msgExp("Planilha salva.");
+  } catch (e) { errExp(e); }
 };
+
+// ---------- mapa estático (para o relatório) ----------
+async function mapaPNG(U, R, W = 1600, H = 1180) {
+  const cv = document.createElement("canvas"); cv.width = W; cv.height = H;
+  const g = cv.getContext("2d"), m = 40;
+  let bb; try { bb = turf.bbox(turf.buffer(sitioUnido(U.s, U.rF), U.rF, {units: "kilometers", steps: 8})); } catch (e) { bb = U.s.bb; }
+  const lat0 = (bb[1] + bb[3]) / 2, kx = Math.cos(lat0 * Math.PI / 180);
+  const sc = Math.min((W - 2 * m) / ((bb[2] - bb[0]) * kx), (H - 2 * m - 70) / (bb[3] - bb[1]));
+  const ox = (W - (bb[2] - bb[0]) * kx * sc) / 2, oy = (H - 70 - (bb[3] - bb[1]) * sc) / 2;
+  const P = ([lo, la]) => [ox + (lo - bb[0]) * kx * sc, oy + (bb[3] - la) * sc];
+  const caminho = geom => {
+    const anel = r => r.forEach((c, i) => { const [x, y] = P(c); i ? g.lineTo(x, y) : g.moveTo(x, y); });
+    const t = geom.type, c = geom.coordinates;
+    if (t === "Polygon") c.forEach(r => { anel(r); g.closePath(); });
+    else if (t === "MultiPolygon") c.forEach(p => p.forEach(r => { anel(r); g.closePath(); }));
+    else if (t === "LineString") anel(c);
+    else if (t === "MultiLineString") c.forEach(anel);
+  };
+  const desenha = (geom, {cor, fundo, larg = 1.5, traco = []}) => {
+    if (!geom) return;
+    if (geom.type === "GeometryCollection") return geom.geometries.forEach(x => desenha(x, {cor, fundo, larg, traco}));
+    g.beginPath(); caminho(geom); g.setLineDash(traco);
+    if (fundo && /Polygon/.test(geom.type)) { g.fillStyle = fundo; g.fill("evenodd"); }
+    g.strokeStyle = cor; g.lineWidth = larg; g.stroke(); g.setLineDash([]);
+  };
+  const ponto = (c, cor, r = 7) => { const [x, y] = P(c); g.beginPath(); g.arc(x, y, r, 0, 7); g.fillStyle = cor; g.fill(); g.lineWidth = 2; g.strokeStyle = "#fff"; g.stroke(); };
+  g.fillStyle = "#f3f6f3"; g.fillRect(0, 0, W, H);
+  D.uf.features.forEach(f => desenha(f.geometry, {cor: "#9aa8a2", larg: 1.2}));
+  R.ip.filter(r => r.f.properties.reg).forEach(r => desenha(r.f.geometry, {cor: "#2f8f4e", fundo: "rgba(47,143,78,.08)", larg: 1.5, traco: [4, 6]}));
+  R.ti.filter(r => r.tipo === "polígono").forEach(r => desenha(r.f.geometry, {cor: corTI(r.f.properties.fase), fundo: corTI(r.f.properties.fase) + "55", larg: 2.5}));
+  [[U.rF, "#13221c", [3, 7]], [U.rL, "#e0532f", []], [U.rP, "#1f6f8b", [14, 8]]].forEach(([r, cor, traco]) => {
+    if (r > 0) try { turf.buffer(sitioUnido(U.s, r), r, {units: "kilometers", steps: 16}).features.forEach(f => desenha(f.geometry, {cor, larg: 3, traco})); } catch (e) {} });
+  R.li.forEach(r => ponto(r.f.geometry.coordinates, "#7c3aed", 6));
+  R.ti.filter(r => r.tipo === "ponto").forEach(r => ponto(r.f.geometry.coordinates, "#d97706", 7));
+  const corQ = {a: "#0b4f6c", b: "#2a8fb3", c: "#93c3d4"};
+  R.lq.forEach(r => r.f.geometry.type === "Point" ? ponto(r.f.geometry.coordinates, corQ[r.f.properties.cat], 6) : desenha(r.f.geometry, {cor: corQ[r.f.properties.cat], larg: 1.5, traco: [3, 5]}));
+  U.s.p.polis.forEach(c => desenha({type: "Polygon", coordinates: c}, {cor: "#e0532f", fundo: "rgba(224,83,47,.3)", larg: 3}));
+  U.s.p.linhas.forEach(c => desenha({type: "LineString", coordinates: c}, {cor: "#e0532f", larg: 5}));
+  U.s.p.pts.forEach(c => ponto(c, "#e0532f", 11));
+  // rótulos das TIs
+  g.font = "600 22px Inter, Arial, sans-serif"; g.textAlign = "center";
+  R.ti.forEach(r => { const b = turf.bbox(r.f); const [x, y] = P([(b[0] + b[2]) / 2, (b[1] + b[3]) / 2]);
+    if (x > 0 && x < W && y > 0 && y < H - 70) { g.lineWidth = 5; g.strokeStyle = "rgba(255,255,255,.9)"; g.strokeText("TI " + r.f.properties.nome, x, y); g.fillStyle = "#6b2a09"; g.fillText("TI " + r.f.properties.nome, x, y); } });
+  // escala e norte
+  const kmPx = sc * kx / 111.32, alvo = [1, 2, 5, 10, 20, 25, 50, 100, 200].find(k => k * kmPx > 160) || 200, sw = alvo * kmPx;
+  g.fillStyle = "#13221c"; g.fillRect(m, H - 100, sw, 8); g.font = "500 20px Inter, Arial, sans-serif"; g.textAlign = "left"; g.fillText(`${alvo} km`, m, H - 110);
+  g.textAlign = "center"; g.font = "700 30px Inter, Arial, sans-serif"; g.fillText("N", W - m - 20, m + 30);
+  g.beginPath(); g.moveTo(W - m - 20, m + 38); g.lineTo(W - m - 32, m + 72); g.lineTo(W - m - 8, m + 72); g.closePath(); g.fill();
+  // legenda
+  const leg = [["#e0532f", "Empreendimento"], ["#c2410c", "TI homologada/regularizada"], ["#d97706", "TI em outras fases"], ["#7c3aed", "Aldeia (IBGE)"],
+    ["#0b4f6c", "Quilombola titulado"], ["#2a8fb3", "Quilombola com RTID"], ["#93c3d4", "Quilombola sem RTID/título"], ["#2f8f4e", "Imaterial registrado"]];
+  g.fillStyle = "#fff"; g.fillRect(0, H - 70, W, 70); g.font = "500 19px Inter, Arial, sans-serif"; g.textAlign = "left";
+  let lx = m, ly = H - 52;
+  leg.forEach(([c, t]) => { const wt = g.measureText(t).width + 50; if (lx + wt > W - m) { lx = m; ly += 26; }
+    g.fillStyle = c; g.fillRect(lx, ly - 13, 18, 14); g.fillStyle = "#13221c"; g.fillText(t, lx + 24, ly); lx += wt; });
+  const raios = `Raios: Portaria 60 ${U.rP ?? "—"} km (azul tracejado) · Lei 15.190 ${U.rL} km (vermelho) · livre ${U.rF} km (pontilhado)`;
+  g.font = "500 18px Inter, Arial, sans-serif"; g.fillStyle = "#5a6a63"; g.fillText(raios, m, oy - 12 > 24 ? 28 : 28);
+  const blob = await new Promise(r => cv.toBlob(r, "image/png"));
+  return {buf: await blob.arrayBuffer(), W, H};
+}
+
+// ---------- Word ----------
+$("#bDoc").onclick = async () => {
+  if (!ultimo || !podeSalvar()) return;
+  if (!window.docx) { msgExp("Biblioteca do Word não carregou. Recarregue a página."); return; }
+  msgExp("Gerando o relatório…");
+  try {
+    const U = ultimo, R = dadosExport(U), d = window.docx;
+    const {Document, Packer, Paragraph, TextRun, HeadingLevel, Table, TableRow, TableCell, WidthType, ImageRun, AlignmentType, ShadingType, Footer, PageNumber, BorderStyle} = d;
+    const fk = v => String(Math.round(v * 100) / 100).replace(".", ",");
+    const P = (t, o = {}) => new Paragraph({spacing: {after: 120}, ...o, children: [new TextRun({text: String(t ?? ""), size: o.size || 21, bold: o.bold, italics: o.italics, color: o.color})]});
+    const H1 = t => new Paragraph({heading: HeadingLevel.HEADING_1, spacing: {before: 320, after: 140}, children: [new TextRun({text: t, bold: true, size: 28, color: "0F2D23"})]});
+    const B = t => new Paragraph({bullet: {level: 0}, spacing: {after: 60}, children: [new TextRun({text: t, size: 20})]});
+    const borda = {style: BorderStyle.SINGLE, size: 4, color: "C9D3CD"};
+    const cel = (t, w, cab) => new TableCell({width: {size: w, type: WidthType.PERCENTAGE}, borders: {top: borda, bottom: borda, left: borda, right: borda},
+      shading: cab ? {type: ShadingType.CLEAR, color: "auto", fill: "0F2D23"} : undefined, margins: {top: 50, bottom: 50, left: 80, right: 80},
+      children: [new Paragraph({children: [new TextRun({text: String(t ?? ""), size: 17, bold: !!cab, color: cab ? "FFFFFF" : undefined})]})]});
+    const tabela = (cab, ws, linhas) => linhas.length
+      ? new Table({width: {size: 100, type: WidthType.PERCENTAGE}, rows: [new TableRow({tableHeader: true, children: cab.map((c, i) => cel(c, ws[i], true))}), ...linhas.map(l => new TableRow({children: l.map((c, i) => cel(c, ws[i]))}))]})
+      : P("Nenhum registro no raio de busca nas bases consultadas.", {italics: true});
+    const kv = linhas => tabela(["Item", "Informação"], [32, 68], linhas);
+    const reg = v => v === "sim" ? "dentro" : v === "parcial" ? "parcialmente dentro" : "fora";
+    const regua = (dentro, r, ok, txtOk) => r === null || r === undefined ? "sem régua" : !dentro ? "fora" : ok === undefined ? "dentro" : ok ? "dentro · " + txtOk : "dentro · " + txtOk.replace("atende", "não atende");
+    const mapa = await mapaPNG(U, R);
+    const larg = 620, alt = Math.round(larg * mapa.H / mapa.W);
+    const filtrado = $("#soFiltro").checked;
+    const ipOrd = R.ip.slice().sort((a, b) => (b.f.properties.reg - a.f.properties.reg) || a.km - b.km);
+    const filhos = [
+      new Paragraph({spacing: {after: 60}, children: [new TextRun({text: "Triagem locacional", bold: true, size: 44, color: "0F2D23"})]}),
+      P(`${U.tipo} — relatório gerado em ${new Date().toLocaleString("pt-BR")}`, {size: 22, color: "5A6A63"}),
+      P("Triagem preliminar a partir de bases públicas. Não substitui a manifestação dos órgãos intervenientes." + (filtrado ? " Este relatório reflete os filtros aplicados nas tabelas da ferramenta." : ""), {italics: true, size: 19, color: "5A6A63"}),
+      H1("1. Empreendimento"),
+      kv([["Tipologia", U.tipo], ["Localização informada", U.entrada.length > 300 ? U.entrada.slice(0, 300) + "…" : U.entrada], ["Município(s)", U.muns.join(", ") || "—"],
+        ["Amazônia Legal", reg(U.regiao.al)], ["Bioma Amazônia (IBGE)", reg(U.regiao.bio)], ["Centro aproximado", `${U.s.c[1].toFixed(5)}, ${U.s.c[0].toFixed(5)} (SIRGAS 2000)`]]),
+      H1("2. Parâmetros de análise"),
+      tabela(["Norma", "Critério regional", "Raio (km)"], [40, 40, 20], [
+        ["Portaria Interministerial nº 60/2015, Anexo I", U.regiao.al !== "não" ? "Amazônia Legal" : "Demais regiões", U.rP ?? "não previsto"],
+        ["Lei nº 15.190/2025, Anexo", U.regiao.bio !== "não" ? "Bioma Amazônia" : "Demais regiões", U.rL],
+        ["Raio ampliado de busca", "—", U.rF]]),
+      H1("3. Síntese"),
+      B(`Terras indígenas: ${R.ti.length} no raio de busca; ${R.ti.filter(r => r.inP && r.okP).length} na régua da Portaria (fase atende) e ${R.ti.filter(r => r.inL && r.okL).length} na régua da Lei.`),
+      B(`Aldeias e localidades indígenas (IBGE, 2022): ${R.li.length}, das quais ${R.li.filter(r => !r.f.properties.ti).length} fora de terra indígena.`),
+      B(`Comunidades/localidades quilombolas: ${R.lq.length} — ${R.lq.filter(r => r.f.properties.cat === "a").length} tituladas, ${R.lq.filter(r => r.f.properties.cat === "b").length} com RTID ou etapa posterior, ${R.lq.filter(r => r.f.properties.cat === "c").length} sem RTID e sem título; ${R.lq.filter(r => r.inP && r.okP).length} na régua da Portaria e ${R.lq.filter(r => r.inL && r.okL).length} na régua da Lei.`),
+      B(`Patrimônio imaterial: ${R.ip.filter(r => r.f.properties.reg).length} bens registrados pelo IPHAN (${R.ip.filter(r => r.f.properties.reg && r.inL).length} no raio da Lei) e ${R.ip.filter(r => !r.f.properties.reg).length} identificados sem registro.`),
+      new Paragraph({alignment: AlignmentType.CENTER, spacing: {before: 200, after: 60}, children: [new ImageRun({data: mapa.buf, transformation: {width: larg, height: alt}})]}),
+      P(`Figura 1 — Empreendimento, raios de análise e territórios identificados. Elaboração: ferramenta de triagem locacional, a partir de FUNAI, IBGE, FCP, INCRA e IPHAN.`, {italics: true, size: 18, alignment: AlignmentType.CENTER}),
+      H1("4. Terras indígenas"),
+      tabela(["Terra indígena", "Povo", "Fase", "km", "Rumo", "Portaria 60", "Lei 15.190", "Município/UF"], [17, 13, 13, 7, 6, 15, 15, 14],
+        R.ti.map(r => { const p = r.f.properties; return [p.nome + (r.tipo === "ponto" ? " (ponto)" : ""), p.etnia, p.fase + (p.mod && p.mod !== "Tradicionalmente ocupada" ? ` (${p.mod})` : ""), fk(r.km), r.rumo,
+          regua(r.inP, U.rP, r.okP, "fase atende"), regua(r.inL, U.rL, r.okL, "fase atende"), `${p.mun || ""}/${p.uf || ""}`]; })),
+      H1("5. Aldeias e localidades indígenas (IBGE, Censo 2022)"),
+      tabela(["Localidade", "Terra indígena", "km", "Rumo", "Portaria 60", "Lei 15.190", "Município/UF"], [24, 22, 8, 7, 12, 12, 15],
+        R.li.map(r => { const p = r.f.properties; return [p.nome, p.ti || "fora de TI", fk(r.km), r.rumo, regua(r.inP, U.rP), regua(r.inL, U.rL), `${p.mun}/${p.uf}`]; })),
+      H1("6. Comunidades quilombolas"),
+      P("Situação: titulado (lista de títulos do INCRA, cruzamento por nome e município, ou etapa informada pela FCP); RTID ou etapa posterior (etapa informada pela FCP ou território delimitado pelo IBGE); sem RTID e sem título. Confirmar no INCRA.", {size: 18, italics: true}),
+      tabela(["Comunidade", "Situação", "Certificação (FCP)", "km", "Rumo", "Portaria (RTID)", "Lei (título)", "Município/UF"], [19, 14, 17, 7, 6, 12, 12, 13],
+        R.lq.map(r => { const p = r.f.properties; return [p.nome + (p.loc === "município" ? " (pelo município)" : ""), r.sit, p.cert || "não encontrada", fk(r.km), r.rumo,
+          regua(r.inP, U.rP, r.okP, "atende"), regua(r.inL, U.rL, r.okL, "atende"), `${p.mun}/${p.uf}`]; })),
+      H1("7. Patrimônio cultural imaterial (IPHAN)"),
+      P("Os bens registrados como Patrimônio Cultural do Brasil (Decreto nº 3.551/2000) vêm primeiro e são os considerados no licenciamento federal. Distância até a área de ocorrência cadastrada no SICG.", {size: 18, italics: true}),
+      tabela(["Bem cultural", "Livro", "Situação", "km", "Portaria 60", "Lei 15.190"], [34, 14, 22, 8, 11, 11],
+        ipOrd.map(r => { const p = r.f.properties; return [p.nome, p.livro, p.reg ? "Registrado pelo IPHAN" : ROT_ID, fk(r.km), regua(r.inP, U.rP), regua(r.inL, U.rL)]; })),
+      H1("8. Texto de enquadramento"),
+      ...textoEnquadramento({...U, R}).split("\n\n").map(t => P(t, {alignment: AlignmentType.JUSTIFIED})),
+      H1("9. Bases, critérios e limitações"),
+      P("Bases", {bold: true}), ...FONTES.map(B),
+      P("Critérios", {bold: true}), ...CRITERIOS.map(B),
+    ];
+    const doc = new Document({
+      creator: "Ferramenta de triagem locacional", title: "Triagem locacional — " + U.tipo,
+      styles: {default: {document: {run: {font: "Calibri", size: 21}}}},
+      sections: [{properties: {page: {margin: {top: 1134, bottom: 1134, left: 1134, right: 1134}}},
+        footers: {default: new Footer({children: [new Paragraph({alignment: AlignmentType.RIGHT, children: [new TextRun({text: "Triagem locacional — página ", size: 16, color: "5A6A63"}), new TextRun({children: [PageNumber.CURRENT], size: 16, color: "5A6A63"})]})]})},
+        children: filhos}]});
+    const blob = await Packer.toBlob(doc);
+    await salvar(`Triagem locacional - ${nomeArq(U.tipo)} - ${hojeArq()}.docx`, blob);
+    msgExp("Relatório salvo.");
+  } catch (e) { console.error(e); errExp(e); }
+};
+
 
 // ---------- início ----------
 (async () => {
