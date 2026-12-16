@@ -56,7 +56,7 @@ header p{margin:8px 0 0;max-width:62ch;color:#bcd2c6}
 .ctl h3{font-size:20px;margin:0 0 -4px}
 .ctl label{display:grid;gap:4px;font-size:14px;font-weight:600}
 .ctl textarea{min-height:84px;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);resize:vertical}
-.ctl select,.ctl input[type=number]{min-height:44px;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
+.ctl select,.ctl input[type=number],.ctl input[type=text]{min-height:44px;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
 .drop{border:2px dashed var(--line);border-radius:10px;padding:14px;text-align:center;font-size:14px;color:var(--mute);cursor:pointer}
 .drop:hover,.drop.on{border-color:var(--acc);color:var(--ink);background:color-mix(in srgb,var(--acc) 6%,transparent)}
 .raios{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
@@ -91,9 +91,13 @@ header p{margin:8px 0 0;max-width:62ch;color:#bcd2c6}
     <div class="drop" id="drop" tabindex="0" role="button">ou arraste/clique para abrir <b>KMZ, KML, shapefile (.zip) ou GeoJSON</b>
       <input type="file" id="arq" accept=".kmz,.kml,.zip,.geojson,.json" hidden></div>
     <div id="arqnome" class="nota"></div>
-    <label>Tipologia
+    <label>Empreendimento e fase <small style="font-weight:400">opcional — sai nos relatórios</small>
+      <input type="text" id="desc" placeholder="ex.: Rodovias BR-373 e BR-376 — em operação (regularização)">
+    </label>
+    <label>Régua de distâncias (tipologia da norma)
       <select id="tipo"></select>
     </label>
+    <p class="nota" style="margin:-6px 0 0">A Portaria 60 não distingue fases; a Lei 15.190 distingue implantação e duplicação. Para empreendimentos em operação, escolha a régua mais próxima e descreva a fase acima.</p>
     <div>
       <div class="raios">
         <label>Portaria 60 <small id="regP">—</small><input type="number" id="rP" min="0" step="0.5" inputmode="decimal"></label>
@@ -461,12 +465,55 @@ function analisar() {
   R.ip.forEach(r => { r.inP = dentro(r.km, rP); r.inL = dentro(r.km, rL); });
   R.ip.sort((a, b) => (b.f.properties.reg - a.f.properties.reg) || a.km - b.km);
   R.li.forEach(r => { r.inP = dentro(r.km, rP); r.inL = dentro(r.km, rL); });
-  R.fx.forEach(r => { r.inP = dentro(r.km, rP); r.inL = dentro(r.km, rL); });
+  R.lq = agrupar(R.lq, p => chaveNome(p.loc === "CAR-PCT" && p.corr ? p.corr : p.nome, p.mun), regs => {
+    const ord = regs.slice().sort((a, b) => (RANKQ[a.f.properties.cat] - RANKQ[b.f.properties.cat]) || ((a.f.properties.loc === "CAR-PCT") - (b.f.properties.loc === "CAR-PCT")));
+    const nome = (regs.find(x => x.f.properties.loc !== "CAR-PCT") || ord[0]).f.properties.nome;
+    return {...ord[0].f.properties, nome, semCorr: regs.every(x => x.f.properties.loc === "CAR-PCT" && !x.f.properties.corr)}; });
+  // comunidade com localidade ou polígono conhecido fora do raio: o registro "pelo município" não é mostrado
+  R.lq = R.lq.filter(r => !(r.soMun && GEOQ.has(r.chave)));
+  R.lq.forEach(r => { const p = r.f.properties;
+    r.sit = p.semCorr ? "Sem correspondência na lista FCP" : p.cat === "a" ? (/PARCIAL/i.test(p.etapa || "") ? "Titulado (parcialmente)" : "Titulado") : p.cat === "b" ? "RTID ou etapa posterior" : "Sem RTID e sem título";
+    r.okP = p.cat !== "c"; r.okL = p.cat === "a"; r.inP = !r.soMun && dentro(r.km, rP); r.inL = !r.soMun && dentro(r.km, rL); });
+  R.fx.forEach(r => { r.soMun = r.f.properties.loc === "município"; r.inP = !r.soMun && dentro(r.km, rP); r.inL = !r.soMun && dentro(r.km, rL); });
+  R.fx.sort((a, b) => (a.soMun - b.soMun) || a.km - b.km);
+  R.pc = agrupar(R.pc, p => p.seg + "|" + chaveNome(p.nome, p.mun), regs => (regs.find(x => x.f.properties.tema === "território") || regs[0]).f.properties);
   R.pc.forEach(r => { r.inP = dentro(r.km, rP); r.inL = dentro(r.km, rL); });
   R.uc.forEach(r => { const p = r.f.properties; r.ada = r.km === 0 && p.sig !== "APA" && p.tipo === "polígono"; r.r3 = r.km <= 3 && p.sig !== "APA" && p.sig !== "RPPN"; r.inP = dentro(r.km, rP); r.inL = dentro(r.km, rL); });
-  ultimo = {s, R, rP, rL, rF, muns, tipo: TIPOS[+sel.value][0], regiao, entrada: geomsArquivo ? $("#arqnome").textContent : $("#coord").value.trim()};
-  try { localStorage.setItem("triagem.ult", JSON.stringify({c: $("#coord").value, t: sel.value, f: $("#rF").value})); } catch (e) {}
+  ultimo = {s, R, rP, rL, rF, muns, tipo: TIPOS[+sel.value][0], desc: $("#desc").value.trim(), regiao, entrada: geomsArquivo ? $("#arqnome").textContent : $("#coord").value.trim()};
+  try { localStorage.setItem("triagem.ult", JSON.stringify({c: $("#coord").value, t: sel.value, f: $("#rF").value, d: $("#desc").value})); } catch (e) {}
   render(ultimo);
+}
+
+// ---------- agrupamento por comunidade e localização apenas municipal ----------
+const semAc = t => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+const STOPN = new Set("de do da dos das e comunidade quilombola quilombolas remanescente remanescentes bairro vila colonia associacao comunitaria moradores tradicional pescadores pescadoras artesanais sitio povoado".split(" "));
+const chaveNome = (nome, mun) => semAc(mun).replace(/^dr\.?\s/, "doutor ") + "|" + (semAc(nome).match(/[a-z0-9]+/g) || []).filter(t => t.length >= 3 && !STOPN.has(t)).sort().join(" ");
+let GEOQ = new Set();
+const regsDe = arr => arr.flatMap(r => r.regs || [r]);
+const RANKQ = {a: 0, b: 1, c: 2};
+const locMun = r => r.km === 0 ? "município atravessado pelo empreendimento" : `município a ${fmt(r.km)} km`;
+const kmCel = r => r.soMun ? "—" : fmt(r.km);
+function agrupar(arr, chave, escolher) {
+  const m = new Map();
+  arr.forEach(r => { const k = chave(r.f.properties); if (!m.has(k)) m.set(k, []); m.get(k).push(r); });
+  return [...m.entries()].map(([chave, regs]) => {
+    const reais = regs.filter(r => r.f.properties.loc !== "município"), perto = (reais.length ? reais : regs).reduce((a, b) => a.km <= b.km ? a : b);
+    return {...perto, f: {...perto.f, properties: escolher ? escolher(regs) : perto.f.properties}, regs, chave, soMun: !reais.length};
+  }).sort((a, b) => (a.soMun - b.soMun) || a.km - b.km);
+}
+function fontesQ(r) {
+  const n = {ponto: 0, "município": 0}, car = [];
+  (r.regs || [r]).forEach(x => { const p = x.f.properties; if (p.loc === "CAR-PCT") car.push(p); else n[p.loc] = (n[p.loc] || 0) + 1; });
+  const t = [], ter = car.filter(p => p.tema === "território"), imo = car.filter(p => p.tema === "imóvel");
+  if (n.ponto) t.push(n.ponto > 1 ? `IBGE (${n.ponto} localidades)` : "IBGE (localidade)");
+  if (n["município"]) t.push("FCP (só município)");
+  if (ter.length) t.push(`CAR-PCT território (${fmt(ter.reduce((a, p) => a + (p.ha || 0), 0))} ha)`);
+  if (imo.length) t.push(imo.length > 1 ? `CAR-PCT ${imo.length} imóveis` : "CAR-PCT imóvel");
+  return t.join(" · ");
+}
+function fontesPC(r) {
+  const regs = r.regs || [r], ter = regs.filter(x => x.f.properties.tema === "território"), imo = regs.filter(x => x.f.properties.tema === "imóvel");
+  return [ter.length ? `território (${fmt(ter.reduce((a, x) => a + (x.f.properties.ha || 0), 0))} ha)` : "", imo.length ? (imo.length > 1 ? `${imo.length} imóveis` : "imóvel") + ` (${fmt(imo.reduce((a, x) => a + (x.f.properties.ha || 0), 0))} ha)` : ""].filter(Boolean).join(" + ");
 }
 
 function render(U) {
@@ -492,12 +539,12 @@ function render(U) {
   R.ti.filter(r => r.tipo === "ponto").forEach(r => ponto(r.f.geometry.coordinates, "#d97706", `<b>TI ${esc(r.f.properties.nome)}</b><br>${esc(r.f.properties.fase)} (ponto) — ${fmt(r.km)} km`, "tio"));
   R.li.forEach(r => ponto(r.f.geometry.coordinates, "#7c3aed", `<b>${esc(r.f.properties.nome)}</b><br>${esc(r.f.properties.ti || "fora de TI")} — ${fmt(r.km)} km`, "li"));
   const corQ = {a: "#0b4f6c", b: "#2a8fb3", c: "#93c3d4"};
-  R.lq.forEach(r => { const p = r.f.properties, g = "lq" + p.cat, html = `<b>${esc(p.nome)}</b><br>${esc(r.sit)} — ${fmt(r.km)} km${p.loc === "município" ? " (pelo município)" : ""}`;
+  regsDe(R.lq).forEach(r => { const p = r.f.properties, g = "lq" + p.cat, html = `<b>${esc(p.nome)}</b><br>${esc(r.sit)} — ${p.loc === "município" ? "localização apenas municipal (" + locMun(r) + ")" : fmt(r.km) + " km"}`;
     if (r.f.geometry.type === "Point") ponto(r.f.geometry.coordinates, corQ[p.cat], html, g);
     else L.geoJSON(r.f, {style: p.loc === "CAR-PCT" ? {color: corQ[p.cat], weight: 2, fillOpacity: .25} : {color: corQ[p.cat], weight: 1.5, dashArray: "3 4", fillOpacity: .05}}).bindPopup(html + (p.loc === "CAR-PCT" ? "<br>polígono do CAR-PCT (IAT)" : "")).addTo(GR[g]); });
-  R.pc.forEach(r => { const p = r.f.properties; L.geoJSON(r.f, {style: {color: "#b8c400", weight: p.tema === "território" ? 2.5 : 1.5, fillOpacity: p.tema === "território" ? .22 : .35}})
+  regsDe(R.pc).forEach(r => { const p = r.f.properties; L.geoJSON(r.f, {style: {color: "#b8c400", weight: p.tema === "território" ? 2.5 : 1.5, fillOpacity: p.tema === "território" ? .22 : .35}})
     .bindPopup(`<b>${esc(p.nome)}</b><br>${SEGN[p.seg]} — ${p.tema} (CAR-PCT) — ${fmt(r.km)} km`).addTo(GR.pc); });
-  R.fx.forEach(r => { const p = r.f.properties, html = `<b>${esc(p.nome)}</b><br>${p.aresur ? "ARESUR · " : ""}${p.loc === "município" ? "sem polígono — pelo município" : "CAR-PCT"} — ${fmt(r.km)} km`;
+  R.fx.forEach(r => { const p = r.f.properties, html = `<b>${esc(p.nome)}</b><br>${p.aresur ? "ARESUR · " : ""}${p.loc === "município" ? "sem polígono — localização apenas municipal (" + locMun(r) + ")" : "CAR-PCT — " + fmt(r.km) + " km"}`;
     L.geoJSON(r.f, {style: p.loc === "município" ? {color: "#d4148c", weight: 1.2, dashArray: "2 5", fillOpacity: .03} : {color: "#d4148c", weight: 2.5, fillOpacity: .28}}).bindPopup(html).addTo(GR.fx); });
   R.uc.forEach(r => { const p = r.f.properties, pi = p.grupo === "Proteção Integral", cor = pi ? "#0f8a7e" : "#5cc6b8", g = pi ? "ucp" : "ucu";
     const html = `<b>${esc(p.nome)}</b><br>${esc(p.cat)} (${esc(p.grupo)}) — ${fmt(r.km)} km${r.ada ? "<br><b>UC na ADA (art. 43, III)</b>" : ""}`;
@@ -514,7 +561,7 @@ function render(U) {
   // resumo
   $("#resumo").hidden = false; $("#grupos").hidden = false;
   const reg = U.regiao, sim = v => v === "sim" ? "dentro" : v === "parcial" ? "parcialmente dentro" : "fora";
-  $("#titRes").textContent = `${U.tipo}`;
+  $("#titRes").textContent = U.desc ? `${U.desc} · régua: ${U.tipo}` : U.tipo;
   $("#local").textContent = `${U.muns.length ? "Município(s): " + U.muns.join(", ") + " · " : ""}Amazônia Legal: ${sim(reg.al)} · bioma Amazônia: ${sim(reg.bio)} · centro ${s.c[1].toFixed(5)}, ${s.c[0].toFixed(5)}`;
   const [lo, la] = s.c;
   $("#sat").innerHTML = `<span class="flab">Satélite</span>
@@ -527,7 +574,7 @@ function render(U) {
   $("#cards").innerHTML =
     c(nTI, `terras indígenas em ${fmt(rF)} km`, `<em>${tiP}</em> na régua da Portaria · <em>${tiL}</em> na régua da Lei`, "#c2410c") +
     c(R.li.length, `aldeias e localidades indígenas`, `${R.li.filter(r => !r.f.properties.ti).length} fora de terra indígena`, "#7c3aed") +
-    c(R.lq.length, `localidades quilombolas`, `<em>${R.lq.filter(r => r.okP && r.inP).length}</em> na régua da Portaria · <em>${R.lq.filter(r => r.okL && r.inL).length}</em> na régua da Lei<br>${R.lq.filter(r => r.f.properties.cat === "a").length} tituladas · ${R.lq.filter(r => r.f.properties.cat === "b").length} com RTID · ${R.lq.filter(r => r.f.properties.cat === "c").length} sem RTID/título`, "#1f6f8b") +
+    c(R.lq.length, `comunidades quilombolas`, `<em>${R.lq.filter(r => r.okP && r.inP).length}</em> na régua da Portaria · <em>${R.lq.filter(r => r.okL && r.inL).length}</em> na régua da Lei<br>${R.lq.filter(r => r.f.properties.cat === "a").length} tituladas · ${R.lq.filter(r => r.f.properties.cat === "b").length} com RTID · ${R.lq.filter(r => r.f.properties.cat === "c").length} sem RTID/título`, "#1f6f8b") +
     c(R.fx.length, `faxinais (Paraná)`, `${R.fx.filter(r => r.f.properties.aresur).length} ARESUR · fora das réguas normativas`, "#d4148c") +
     c(R.pc.length, `pescadores, ilhéus e cipozeiros (PR)`, `${R.pc.filter(r => r.f.properties.tema === "território").length} territórios · fora das réguas normativas`, "#b8c400") +
     c(R.ip.length, `bens imateriais`, `<em>${ipReg.filter(r => r.inL).length}</em> registrados no raio da Lei · ${ipReg.length} registrados no total`, "#2f8f4e") +
@@ -555,7 +602,7 @@ const FILTROS = {
     ["Distância", [["p", "No raio da Portaria", r => r.inP], ["l", "No raio da Lei", r => r.inL]]]]},
   lq: {id: "#gLQ", cats: [
     ["Situação", [["a", "Titulado", r => r.f.properties.cat === "a"], ["b", "RTID ou etapa posterior", r => r.f.properties.cat === "b"], ["c", "Sem RTID e sem título", r => r.f.properties.cat === "c"]]],
-    ["Fonte", [["ibge", "Localidade IBGE", r => r.f.properties.loc === "ponto"], ["carq", "Polígono CAR-PCT (IAT)", r => r.f.properties.loc === "CAR-PCT"], ["munq", "Pelo município", r => r.f.properties.loc === "município"]]],
+    ["Fonte", [["ibge", "Localidade IBGE", r => (r.regs || [r]).some(x => x.f.properties.loc === "ponto")], ["carq", "Polígono CAR-PCT (IAT)", r => (r.regs || [r]).some(x => x.f.properties.loc === "CAR-PCT")], ["munq", "Localização apenas municipal", r => r.soMun]]],
     ["Certificação", [["fcp", "Certificada pela Palmares", r => !!r.f.properties.cert], ["nfcp", "Sem certificação encontrada", r => !r.f.properties.cert]]],
     ["Réguas", [["p", "Na régua da Portaria (RTID)", r => r.inP && r.okP], ["l", "Na régua da Lei (título)", r => r.inL && r.okL], ["rp", "No raio da Portaria", r => r.inP], ["rl", "No raio da Lei", r => r.inL]]]]},
   fx: {id: "#gFX", cats: [
@@ -563,7 +610,7 @@ const FILTROS = {
     ["Distância", [["p", "No raio da Portaria", r => r.inP], ["l", "No raio da Lei", r => r.inL]]]]},
   pc: {id: "#gPC", cats: [
     ["Segmento", [["pesc", "Pescadores artesanais", r => r.f.properties.seg === "pesc"], ["ilh", "Ilhéus", r => r.f.properties.seg === "ilh"], ["cip", "Cipozeiros", r => r.f.properties.seg === "cip"]]],
-    ["Registro", [["ter", "Território", r => r.f.properties.tema === "território"], ["imo", "Imóvel", r => r.f.properties.tema === "imóvel"]]],
+    ["Registro", [["ter", "Com território", r => (r.regs || [r]).some(x => x.f.properties.tema === "território")], ["imo", "Só imóveis", r => (r.regs || [r]).every(x => x.f.properties.tema === "imóvel")]]],
     ["Distância", [["p", "No raio da Portaria", r => r.inP], ["l", "No raio da Lei", r => r.inL]]]]},
   ip: {id: "#gIP", cats: [
     ["Situação", [["reg", "Registrado pelo IPHAN", r => r.f.properties.reg], ["id", ROT_ID, r => !r.f.properties.reg]]],
@@ -614,11 +661,11 @@ function tabelas(U, so) {
   tabela("li", ["Localidade", "Terra indígena", "Fase da TI", "km", "Rumo", "Portaria 60", "Lei 15.190", "Município/UF"], R.li,
     r => { const p = r.f.properties; return `<tr><td>${esc(p.nome)}</td><td>${p.ti ? esc(p.ti) : "<b>fora de TI</b>"}</td><td>${esc(p.fase || "—")}</td><td class="n">${fmt(r.km)}</td><td>${r.rumo}</td><td>${tag(r.inP, rP)}</td><td>${tag(r.inL, rL)}</td><td>${esc(p.mun)}/${esc(p.uf)}</td></tr>`; }, vz("localidade indígena"));
   tabela("lq", ["Comunidade", "Situação", "Certificação (FCP)", "INCRA", "km", "Rumo", "Portaria 60", "Lei 15.190", "Município/UF"], R.lq,
-    r => { const p = r.f.properties; return `<tr><td><b>${esc(p.nome)}</b>${p.tq ? `<br><span class="nota">Território: ${esc(p.tq)}</span>` : ""}${p.loc === "município" ? '<br><span class="nota">sem localidade no Censo — distância até o município</span>' : ""}${p.loc === "CAR-PCT" ? `<br><span class="nota">polígono do CAR-PCT (IAT) — ${p.tema}, ${fmt(p.ha)} ha${p.corr ? "; corresponde a " + esc(p.corr) : ""}</span>` : ""}</td><td><span class="sit s${p.cat}">${esc(r.sit)}</span></td><td>${p.cert ? esc(p.cert) : '<span class="nota">não certificada / não encontrada na lista</span>'}${p.fcp ? `<br><span class="nota">${esc(p.fcp)}</span>` : ""}</td><td>${p.titulo ? `${esc(p.titulo)}<br><span class="nota">lista de títulos do INCRA — cruzamento por nome e município</span>` : ""}${p.incra ? `${p.titulo ? "<br>" : ""}${esc(p.incra)}` : (p.titulo ? "" : "—")}${p.etapa ? `<br><span class="nota">etapa (lista FCP): ${esc(p.etapa.trim())}</span>` : ""}</td><td class="n">${fmt(r.km)}</td><td>${r.rumo}</td><td>${tag(r.inP, rP)}<br>${criterio(r.okP, "RTID: atende", "RTID: não")}</td><td>${tag(r.inL, rL)}<br>${criterio(r.okL, "título: atende", "título: não")}</td><td>${esc(p.mun)}/${esc(p.uf)}</td></tr>`; }, vz("comunidade quilombola"));
+    r => { const p = r.f.properties; return `<tr><td><b>${esc(p.nome)}</b>${p.tq ? `<br><span class="nota">Território: ${esc(p.tq)}</span>` : ""}${r.soMun ? `<br><span class="nota"><b>localização apenas municipal</b> — ${locMun(r)}</span>` : ""}<br><span class="nota">Fontes: ${esc(fontesQ(r))}</span></td><td><span class="sit s${p.cat}">${esc(r.sit)}</span></td><td>${p.cert ? esc(p.cert) : '<span class="nota">não certificada / não encontrada na lista</span>'}${p.fcp ? `<br><span class="nota">${esc(p.fcp)}</span>` : ""}</td><td>${p.titulo ? `${esc(p.titulo)}<br><span class="nota">lista de títulos do INCRA — cruzamento por nome e município</span>` : ""}${p.incra ? `${p.titulo ? "<br>" : ""}${esc(p.incra)}` : (p.titulo ? "" : "—")}${p.etapa ? `<br><span class="nota">etapa (lista FCP): ${esc(p.etapa.trim())}</span>` : ""}</td><td class="n">${kmCel(r)}</td><td>${r.soMun ? "—" : r.rumo}</td><td>${r.soMun ? '<span class="nota">apenas municipal</span>' : tag(r.inP, rP)}<br>${criterio(r.okP, "RTID: atende", "RTID: não")}</td><td>${r.soMun ? '<span class="nota">apenas municipal</span>' : tag(r.inL, rL)}<br>${criterio(r.okL, "título: atende", "título: não")}</td><td>${esc(p.mun)}/${esc(p.uf)}</td></tr>`; }, vz("comunidade quilombola"));
   tabela("fx", ["Faxinal", "Reconhecimento", "Área (ha)", "km", "Rumo", "Raio Portaria", "Raio Lei", "Município/UF"], R.fx,
-    r => { const p = r.f.properties; return `<tr><td><b>${esc(p.nome)}</b>${p.loc === "município" ? '<br><span class="nota">sem polígono no CAR-PCT — distância até o município</span>' : ""}${p.rds ? `<br><span class="nota">${esc(p.rds)}</span>` : ""}</td><td>${p.aresur ? `<span class="sit sa">ARESUR</span><br><span class="nota">${esc(p.aresur)} — ${String(p.aresur_ha).replace(".", ",")} ha no ICMS Ecológico</span>` : '<span class="sit sc">Só CAR-PCT</span>'}${p.recibo ? `<br><span class="nota" title="${esc(p.recibo)}">CAR ${esc(p.recibo.slice(0, 18))}…</span>` : ""}</td><td class="n">${p.ha != null ? fmt(p.ha) : "—"}</td><td class="n">${fmt(r.km)}</td><td>${r.rumo}</td><td>${tag(r.inP, rP)}</td><td>${tag(r.inL, rL)}</td><td>${esc(p.mun)}/${esc(p.uf)}</td></tr>`; }, vz("faxinal"));
-  tabela("pc", ["Comunidade", "Segmento", "Registro", "Área (ha)", "km", "Rumo", "Raio Portaria", "Raio Lei", "Município/UF"], R.pc,
-    r => { const p = r.f.properties; return `<tr><td><b>${esc(p.nome)}</b><br><span class="nota" title="${esc(p.recibo)}">CAR ${esc((p.recibo || "").slice(0, 18))}…</span></td><td>${SEGN[p.seg]}</td><td><span class="sit ${p.tema === "território" ? "sa" : "sc"}">${p.tema}</span></td><td class="n">${fmt(p.ha)}</td><td class="n">${fmt(r.km)}</td><td>${r.rumo}</td><td>${tag(r.inP, rP)}</td><td>${tag(r.inL, rL)}</td><td>${esc(p.mun)}/${esc(p.uf)}</td></tr>`; }, vz("comunidade tradicional cadastrada"));
+    r => { const p = r.f.properties; return `<tr><td><b>${esc(p.nome)}</b>${r.soMun ? `<br><span class="nota"><b>localização apenas municipal</b> (sem polígono no CAR-PCT) — ${locMun(r)}</span>` : ""}${p.rds ? `<br><span class="nota">${esc(p.rds)}</span>` : ""}</td><td>${p.aresur ? `<span class="sit sa">ARESUR</span><br><span class="nota">${esc(p.aresur)} — ${String(p.aresur_ha).replace(".", ",")} ha no ICMS Ecológico</span>` : '<span class="sit sc">Só CAR-PCT</span>'}${p.recibo ? `<br><span class="nota" title="${esc(p.recibo)}">CAR ${esc(p.recibo.slice(0, 18))}…</span>` : ""}</td><td class="n">${p.ha != null ? fmt(p.ha) : "—"}</td><td class="n">${kmCel(r)}</td><td>${r.soMun ? "—" : r.rumo}</td><td>${r.soMun ? '<span class="nota">apenas municipal</span>' : tag(r.inP, rP)}</td><td>${r.soMun ? '<span class="nota">apenas municipal</span>' : tag(r.inL, rL)}</td><td>${esc(p.mun)}/${esc(p.uf)}</td></tr>`; }, vz("faxinal"));
+  tabela("pc", ["Comunidade", "Segmento", "Registros no CAR-PCT", "km", "Rumo", "Raio Portaria", "Raio Lei", "Município/UF"], R.pc,
+    r => { const p = r.f.properties; return `<tr><td><b>${esc(p.nome)}</b><br><span class="nota" title="${esc(p.recibo)}">CAR ${esc((p.recibo || "").slice(0, 18))}…</span></td><td>${SEGN[p.seg]}</td><td>${esc(fontesPC(r))}</td><td class="n">${fmt(r.km)}</td><td>${r.rumo}</td><td>${tag(r.inP, rP)}</td><td>${tag(r.inL, rL)}</td><td>${esc(p.mun)}/${esc(p.uf)}</td></tr>`; }, vz("comunidade tradicional cadastrada"));
   tabela("uc", ["Unidade de conservação", "Categoria", "Esfera", "Plano de manejo", "km", "Rumo", "Lei 15.190 (art. 43, III)", "CONAMA 428 (3 km)", "UF"], R.uc,
     r => { const p = r.f.properties; return `<tr${r.ada ? ' class="destaque"' : ""}><td><b>${esc(p.nome)}</b>${p.tipo === "ponto" ? '<br><span class="nota">só ponto no CNUC — distância aproximada</span>' : /estimativa|esquem/i.test(p.qual) ? `<br><span class="nota">${esc(p.qual)}</span>` : ""}<br><span class="nota">${esc(p.ato)}${p.org && p.org !== "ICMBio" ? " · " + esc(p.org) : ""}</span></td><td>${esc(p.sig || p.cat)}<br><span class="nota">${esc(p.grupo)}</span></td><td>${esc(p.esf)}</td><td>${esc(p.pm || "—")}</td><td class="n">${fmt(r.km)}</td><td>${r.rumo}</td><td>${r.ada ? '<span class="sit sa">UC na ADA</span>' : p.sig === "APA" ? '<span class="nota">APA — excluída</span>' : '<span class="nota">fora da ADA</span>'}</td><td>${p.sig === "APA" || p.sig === "RPPN" ? '<span class="nota">não se aplica</span>' : r.r3 ? '<span class="sit sb">até 3 km</span>' : '<span class="nota">além de 3 km</span>'}</td><td>${esc(p.uf)}</td></tr>`; }, vz("unidade de conservação federal ou estadual"));
   tabela("ip", ["Bem cultural", "Livro", "Situação", "km", "Rumo", "Portaria 60", "Lei 15.190", "Localização (SICG)"], R.ip,
@@ -661,7 +708,7 @@ function kmlResultado(U) {
   const site = s.p.pts.map(c => ({type: "Point", coordinates: c})).concat(s.p.linhas.map(c => ({type: "LineString", coordinates: c})), s.p.polis.map(c => ({type: "Polygon", coordinates: c})));
   const fc = sitioUnido(s);
   const anel = (r, nome, estilo) => { try { return r > 0 ? turf.buffer(sitioUnido(s, r), r, {units: "kilometers", steps: 64}).features.map(f => pm(`${nome}: ${String(r).replace(".", ",")} km`, estilo, f.geometry)).join("") : ""; } catch (e) { return ""; } };
-  const doc = `<?xml version="1.0" encoding="UTF-8"?><kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>${x("Triagem locacional — " + U.tipo)}</name>
+  const doc = `<?xml version="1.0" encoding="UTF-8"?><kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>${x("Triagem locacional — " + (U.desc || U.tipo))}</name>
 <description>${x(`Gerado na ferramenta de triagem locacional em ${new Date().toLocaleDateString("pt-BR")}. Raios: Portaria 60/2015 ${rP ?? "não previsto"} km; Lei 15.190/2025 ${rL} km; livre ${rF} km. Bases: FUNAI, IBGE (Censo 2022), Fundação Cultural Palmares, INCRA (lista de títulos) e IPHAN/SICG. Geometrias simplificadas (TIs: desvio máx. ~17 m).`)}</description>
 ${est("emp", "ff2f53e0", "402f53e0", 4, "ff2f53e0")}${est("rp", "ff8b6f1f", "00000000", 3)}${est("rl", "ff2f53e0", "00000000", 3)}${est("rf", "ffffffff", "00000000", 2)}
 ${est("tih", "ff0c41c2", "550c41c2", 2)}${est("tio", "ff0677d9", "550677d9", 2)}${est("li", "ffed3a7c", "00000000", 1, "ffed3a7c")}${est("lq", "ff8b6f1f", "308b6f1f", 1, "ff8b6f1f")}${est("ucp", "ff7e8a0f", "407e8a0f", 2, "ff7e8a0f")}${est("ucu", "ffb8c65c", "30b8c65c", 1.5, "ffb8c65c")}${est("pc", "ff00c4b8", "5500c4b8", 2, "ff00c4b8")}${est("fx", "ff8c14d4", "558c14d4", 2, "ff8c14d4")}${est("ipr", "ff4e8f2f", "304e8f2f", 2, "ff4e8f2f")}${est("ipi", "ff9aa39d", "189aa39d", 1, "ff9aa39d")}
@@ -669,9 +716,9 @@ ${pasta("Empreendimento", site.map(g => pm("Empreendimento", "emp", g)))}
 ${pasta("Raios", [anel(rP, "Portaria 60/2015", "rp"), anel(rL, "Lei 15.190/2025", "rl"), anel(rF, "Raio livre", "rf")])}
 ${pasta("Terras indígenas (FUNAI)", R.ti.map(r => { const p = r.f.properties; return pm("TI " + p.nome, HOM.has(p.fase) ? "tih" : "tio", r.f.geometry, {"Povo": p.etnia, "Fase": p.fase, "Modalidade": p.mod, "Distância": km(r), "Portaria 60": sim(r.inP), "Fase atende Portaria": r.okP ? "sim" : "não", "Lei 15.190": sim(r.inL), "Fase atende Lei": r.okL ? "sim" : "não", "Atos": p.atos}); }))}
 ${pasta("Aldeias e localidades indígenas (IBGE 2022)", R.li.map(r => { const p = r.f.properties; return pm(p.nome, "li", r.f.geometry, {"Terra indígena": p.ti || "fora de TI", "Distância": km(r), "Município": p.mun + "/" + p.uf}); }))}
-${pasta("Quilombolas (IBGE 2022, FCP, INCRA)", ["a", "b", "c"].map(cat => pasta({a: "Titulados", b: "RTID ou etapa posterior", c: "Sem RTID e sem título"}[cat], R.lq.filter(r => r.f.properties.cat === cat).map(r => { const p = r.f.properties; return pm(p.nome, "lq", r.f.geometry, {"Situação": r.sit, "Certificação FCP": p.cert, "Processo INCRA": p.incra, "Título": p.titulo, "Localização": p.loc, "Distância": km(r), "Portaria 60": sim(r.inP), "Lei 15.190": sim(r.inL), "Município": p.mun + "/" + p.uf}); }))))}
+${pasta("Quilombolas (IBGE 2022, FCP, INCRA)", ["a", "b", "c"].map(cat => pasta({a: "Titulados", b: "RTID ou etapa posterior", c: "Sem RTID e sem título"}[cat], regsDe(R.lq.filter(r => r.f.properties.cat === cat)).map(r => { const p = r.f.properties; return pm(p.nome + (p.loc === "CAR-PCT" ? ` (CAR-PCT, ${p.tema})` : ""), "lq", r.f.geometry, {"Situação": r.sit, "Certificação FCP": p.cert, "Processo INCRA": p.incra, "Título": p.titulo, "Localização": p.loc, "Distância": km(r), "Portaria 60": sim(r.inP), "Lei 15.190": sim(r.inL), "Município": p.mun + "/" + p.uf}); }))))}
 ${pasta("Faxinais (IAT: CAR-PCT e ARESUR)", R.fx.map(r => { const p = r.f.properties; return pm(p.nome, "fx", r.f.geometry, {"ARESUR (ICMS Ecológico)": p.aresur ? `${p.aresur} — ${p.aresur_ha} ha` : "não", "Área CAR-PCT (ha)": p.ha, "Recibo CAR": p.recibo, "Proposta de RDS": p.rds, "Localização": p.loc, "Distância": km(r), "Município": p.mun + "/" + p.uf}); }))}
-${pasta("Pescadores, ilhéus e cipozeiros (IAT: CAR-PCT)", ["pesc", "ilh", "cip"].map(sg => pasta(SEGN[sg], R.pc.filter(r => r.f.properties.seg === sg).map(r => { const p = r.f.properties; return pm(p.nome, "pc", r.f.geometry, {"Registro": p.tema, "Área (ha)": p.ha, "Recibo CAR": p.recibo, "Distância": km(r), "Município": p.mun + "/" + p.uf}); }))))}
+${pasta("Pescadores, ilhéus e cipozeiros (IAT: CAR-PCT)", ["pesc", "ilh", "cip"].map(sg => pasta(SEGN[sg], regsDe(R.pc.filter(r => r.f.properties.seg === sg)).map(r => { const p = r.f.properties; return pm(p.nome + ` (${p.tema})`, "pc", r.f.geometry, {"Registro": p.tema, "Área (ha)": p.ha, "Recibo CAR": p.recibo, "Distância": km(r), "Município": p.mun + "/" + p.uf}); }))))}
 ${pasta("Patrimônio imaterial (IPHAN)", [pasta("Registrados pelo IPHAN", R.ip.filter(r => r.f.properties.reg).map(r => { const p = r.f.properties; return pm(p.nome, "ipr", r.f.geometry, {"Livro": p.livro, "Distância": km(r), "Lei 15.190": sim(r.inL), "Localização": p.local}); })),
   pasta(ROT_ID, R.ip.filter(r => !r.f.properties.reg).map(r => { const p = r.f.properties; return pm(p.nome, "ipi", r.f.geometry, {"Livro": p.livro, "Distância": km(r), "Localização": p.local}); }))])}
 ${pasta("Unidades de conservação federais e estaduais (CNUC)", R.uc.map(r => { const p = r.f.properties; return pm(p.nome, p.grupo === "Proteção Integral" ? "ucp" : "ucu", r.f.geometry, {"Esfera": p.esf, "Órgão gestor": p.org, "Categoria": p.cat, "Grupo": p.grupo, "Ato de criação": p.ato, "Plano de manejo": p.pm, "Qualidade do polígono": p.qual, "Distância": km(r), "Na ADA (art. 43, III)": r.ada ? "sim" : "não", "Até 3 km (CONAMA 428)": r.r3 ? "sim" : "não", "CNUC": p.cnuc}); }))}
@@ -704,7 +751,7 @@ function faixa(U) {
     s += `<line x1="${esq}" x2="${W - dir}" y1="${y}" y2="${y}" stroke="currentColor" stroke-opacity=".12"/>`;
     s += `<text class="rot" x="0" y="${y + 4}">${nome}</text>`;
     if (!curto) s += `<text x="${esq - 10}" y="${y + 4}" text-anchor="end">${arr.length}</text>`;
-    arr.forEach(r => { const p = r.f.properties, dentro = r.inL || r.inP;
+    arr.filter(r => !r.soMun).forEach(r => { const p = r.f.properties, dentro = r.inL || r.inP;
       s += `<circle cx="${x(r.km).toFixed(1)}" cy="${y}" r="${dentro ? 6 : 4.5}" fill="${cor}" fill-opacity="${dentro ? .95 : .45}" stroke="${dentro ? "#fff" : "none"}" stroke-width="1.5"><title>${esc(p.nome)} — ${fmt(r.km)} km</title></circle>`; });
   });
   const perto = rP !== null && rP > 0 && Math.abs(x(rP) - x(rL)) < 140;
@@ -722,8 +769,8 @@ function textoEnquadramento(U) {
   const tiP = R.ti.filter(r => r.inP && r.okP), tiL = R.ti.filter(r => r.inL && r.okL), tiOutras = R.ti.filter(r => !(r.inP && r.okP) && !(r.inL && r.okL));
   const ipL = R.ip.filter(r => r.inL && r.f.properties.reg);
   const p = [];
-  p.push(`Triagem locacional preliminar — ${U.tipo}${U.muns.length ? ", município(s) de " + U.muns.join(", ") : ""}. O empreendimento está ${reg.al === "sim" ? "dentro" : reg.al === "parcial" ? "parcialmente dentro" : "fora"} da Amazônia Legal e ${reg.bio === "sim" ? "dentro" : reg.bio === "parcial" ? "parcialmente dentro" : "fora"} do bioma Amazônia.`);
-  p.push(`Distâncias adotadas: ${rP !== null ? fk(rP) + " (Portaria Interministerial nº 60/2015, Anexo I)" : "tipologia não prevista no Anexo I da Portaria Interministerial nº 60/2015"}; ${fk(rL)} (Lei nº 15.190/2025, Anexo); raio ampliado de busca de ${fk(rF)}.`);
+  p.push(`Triagem locacional preliminar — ${U.desc || U.tipo}${U.muns.length ? ", município(s) de " + U.muns.join(", ") : ""}. O empreendimento está ${reg.al === "sim" ? "dentro" : reg.al === "parcial" ? "parcialmente dentro" : "fora"} da Amazônia Legal e ${reg.bio === "sim" ? "dentro" : reg.bio === "parcial" ? "parcialmente dentro" : "fora"} do bioma Amazônia.`);
+  p.push(`Régua de distâncias aplicada: ${U.tipo}. Distâncias adotadas: ${rP !== null ? fk(rP) + " (Portaria Interministerial nº 60/2015, Anexo I)" : "tipologia não prevista no Anexo I da Portaria Interministerial nº 60/2015"}; ${fk(rL)} (Lei nº 15.190/2025, Anexo); raio ampliado de busca de ${fk(rF)}.`);
   p.push(`Terras indígenas na régua da Portaria (fase a partir da delimitação): ${lista(tiP, r => `TI ${r.f.properties.nome} (${r.f.properties.fase}, ${fk(r.km)})`)}.`);
   p.push(`Terras indígenas na régua da Lei (homologadas ou interditadas): ${lista(tiL, r => `TI ${r.f.properties.nome} (${r.f.properties.fase}, ${fk(r.km)})`)}.`);
   if (tiOutras.length) p.push(`Outras terras indígenas no raio de ${fk(rF)}: ${lista(tiOutras, r => `TI ${r.f.properties.nome} (${r.f.properties.fase}, ${fk(r.km)})`)}.`);
@@ -731,9 +778,9 @@ function textoEnquadramento(U) {
   if (liFora.length) p.push(`Localidades indígenas fora de terras indígenas (IBGE, 2022) no raio de ${fk(rF)}: ${lista(liFora, r => `${r.f.properties.nome} (${r.f.properties.mun}/${r.f.properties.uf}, ${fk(r.km)})`)}.`);
   const lqA = R.lq.filter(r => r.okL && r.inL), lqB = R.lq.filter(r => r.okP && r.inP && !r.okL);
   p.push(`Comunidades quilombolas tituladas no raio da Lei: ${lista(lqA, r => `${r.f.properties.nome} (${fk(r.km)})`)}. Com RTID ou etapa posterior no raio da Portaria: ${lista(lqB, r => `${r.f.properties.nome} (${fk(r.km)})`)}.`);
-  p.push(`Comunidades e localidades quilombolas no raio de ${fk(rF)} (IBGE, 2022; Fundação Cultural Palmares, 2025): ${R.lq.length ? R.lq.length + " — " + lista(R.lq, r => `${r.f.properties.nome} (${r.sit.charAt(0).toLowerCase() + r.sit.slice(1)}, ${fk(r.km)}${r.f.properties.loc === "município" ? ", pelo município" : ""})`) : "nenhum registro"}. A etapa de titulação deve ser confirmada no INCRA.`);
-  if (R.fx.length) p.push(`Comunidades faxinalenses no raio de ${fk(rF)} (IAT: CAR de Povos e Comunidades Tradicionais e ARESUR do ICMS Ecológico): ${lista(R.fx, r => `${r.f.properties.nome} (${r.f.properties.mun}/PR, ${r.f.properties.aresur ? "ARESUR, " : ""}${fk(r.km)}${r.f.properties.loc === "município" ? ", pelo município" : ""})`)}. Os faxinais não estão nas réguas da Portaria 60/2015 nem da Lei 15.190/2025, mas são povos e comunidades tradicionais reconhecidos pela Lei Estadual nº 15.673/2007 e pelo Decreto Federal nº 6.040/2007.`);
-  if (R.pc.length) p.push(`Outros povos e comunidades tradicionais no raio de ${fk(rF)} (IAT, CAR de Povos e Comunidades Tradicionais): ${lista(R.pc.filter(r => r.f.properties.tema === "território").concat(R.pc.filter(r => r.f.properties.tema !== "território")).slice(0, 40), r => `${r.f.properties.nome} (${SEGN[r.f.properties.seg].toLowerCase()}, ${r.f.properties.tema}, ${r.f.properties.mun}/PR, ${fk(r.km)})`)}${R.pc.length > 40 ? ` e mais ${R.pc.length - 40} registros` : ""}. Não estão nas réguas da Portaria 60/2015 nem da Lei 15.190/2025.`);
+  p.push(`Comunidades e localidades quilombolas no raio de ${fk(rF)} (IBGE, 2022; Fundação Cultural Palmares, 2025): ${R.lq.length ? R.lq.length + " — " + lista(R.lq, r => `${r.f.properties.nome} (${r.sit.charAt(0).toLowerCase() + r.sit.slice(1)}, ${r.soMun ? "localização apenas municipal — " + locMun(r) : fk(r.km)})`) : "nenhum registro"}. A etapa de titulação deve ser confirmada no INCRA.`);
+  if (R.fx.length) p.push(`Comunidades faxinalenses no raio de ${fk(rF)} (IAT: CAR de Povos e Comunidades Tradicionais e ARESUR do ICMS Ecológico): ${lista(R.fx, r => `${r.f.properties.nome} (${r.f.properties.mun}/PR, ${r.f.properties.aresur ? "ARESUR, " : ""}${r.soMun ? "localização apenas municipal — " + locMun(r) : fk(r.km)})`)}. Os faxinais não estão nas réguas da Portaria 60/2015 nem da Lei 15.190/2025, mas são povos e comunidades tradicionais reconhecidos pela Lei Estadual nº 15.673/2007 e pelo Decreto Federal nº 6.040/2007.`);
+  if (R.pc.length) p.push(`Outros povos e comunidades tradicionais no raio de ${fk(rF)} (IAT, CAR de Povos e Comunidades Tradicionais): ${lista(R.pc.slice(0, 40), r => `${r.f.properties.nome} (${SEGN[r.f.properties.seg].toLowerCase()}, ${fontesPC(r)}, ${r.f.properties.mun}/PR, ${fk(r.km)})`)}${R.pc.length > 40 ? ` e mais ${R.pc.length - 40} comunidades` : ""}. Não estão nas réguas da Portaria 60/2015 nem da Lei 15.190/2025.`);
   p.push(`Bens imateriais registrados com área de ocorrência no raio da Lei: ${lista(ipL, r => `${r.f.properties.nome} (${fk(r.km)})`)}. Bens no raio de ${fk(rF)}, incluindo os identificados pelo IPHAN sem registro: ${R.ip.length}.`);
   if (R.uc.length) { const ada = R.uc.filter(r => r.ada), r3 = R.uc.filter(r => r.r3 && !r.ada);
     p.push(`Unidades de conservação federais e estaduais (CNUC/MMA, 2026): ${ada.length ? "sobreposição com " + lista(ada, r => r.f.properties.nome) + " — hipótese do art. 43, III, da Lei nº 15.190/2025" : "nenhuma UC federal ou estadual (exceto APA) sobreposta à geometria informada"}${r3.length ? `; até 3 km (referência da Resolução CONAMA nº 428/2010): ${lista(r3, r => `${r.f.properties.nome} (${fk(r.km)})`)}` : ""}; ${R.uc.length} UC(s) federais e estaduais no raio de ${fk(rF)}. As zonas de amortecimento devem ser verificadas nos planos de manejo.`); }
@@ -799,7 +846,7 @@ $("#bXls").onclick = async () => {
     XLSX.utils.book_append_sheet(wb, ws, nome);
   };
   aba("Resumo", [
-    {"Item": "Tipologia", "Valor": U.tipo}, {"Item": "Entrada", "Valor": U.entrada}, {"Item": "Município(s)", "Valor": U.muns.join(", ")},
+    {"Item": "Empreendimento e fase", "Valor": U.desc || "não informado"}, {"Item": "Régua de distâncias (tipologia da norma)", "Valor": U.tipo}, {"Item": "Entrada", "Valor": U.entrada}, {"Item": "Município(s)", "Valor": U.muns.join(", ")},
     {"Item": "Amazônia Legal", "Valor": U.regiao.al}, {"Item": "Bioma Amazônia", "Valor": U.regiao.bio},
     {"Item": "Raio Portaria 60/2015 (km)", "Valor": U.rP ?? "não previsto"}, {"Item": "Raio Lei 15.190/2025 (km)", "Valor": U.rL}, {"Item": "Raio livre (km)", "Valor": U.rF},
     {"Item": "Filtros das tabelas aplicados", "Valor": $("#soFiltro").checked ? "sim" : "não"},
@@ -809,15 +856,16 @@ $("#bXls").onclick = async () => {
   aba("Terras indígenas", R.ti.map(r => { const p = r.f.properties; return {"Terra indígena": p.nome, "Povo": p.etnia, "Fase": p.fase, "Modalidade": p.mod, "Geometria": r.tipo, "Distância (km)": +r.km.toFixed(3), "Rumo": r.rumo,
     "Portaria 60": simN(r.inP), "Fase atende Portaria": r.okP ? "sim" : "não", "Lei 15.190": simN(r.inL), "Fase atende Lei": r.okL ? "sim" : "não", "Município": p.mun, "UF": p.uf, "Atos": p.atos, "Fonte": "FUNAI"}; }));
   aba("Localidades indígenas", R.li.map(r => { const p = r.f.properties; return {"Localidade": p.nome, "Terra indígena": p.ti || "fora de TI", "Fase da TI": p.fase, "Distância (km)": +r.km.toFixed(3), "Rumo": r.rumo, "Portaria 60": simN(r.inP), "Lei 15.190": simN(r.inL), "Município": p.mun, "UF": p.uf, "Fonte": "IBGE, Censo 2022"}; }));
-  aba("Quilombolas", R.lq.map(r => { const p = r.f.properties; return {"Comunidade": p.nome, "Situação": r.sit, "Território (IBGE)": p.tq, "Certificação FCP": p.cert, "Processo FCP": p.fcp, "Processo INCRA": p.incra, "Título (lista INCRA)": p.titulo, "Etapa (lista FCP)": p.etapa, "Localização": p.loc, "Distância (km)": +r.km.toFixed(3), "Rumo": r.rumo, "Portaria 60": simN(r.inP), "Atende Portaria (RTID)": r.okP ? "sim" : "não", "Lei 15.190": simN(r.inL), "Atende Lei (título)": r.okL ? "sim" : "não", "Município": p.mun, "UF": p.uf, "Fonte": p.loc === "ponto" ? "IBGE, Censo 2022 + FCP" : p.loc === "CAR-PCT" ? `IAT — CAR-PCT (${p.tema}${p.corr ? "; corresponde a " + p.corr : "; sem correspondência na lista FCP"})` : "FCP (pelo município)"}; }));
-  aba("Faxinais", R.fx.map(r => { const p = r.f.properties; return {"Faxinal": p.nome, "ARESUR (ICMS Ecológico)": p.aresur || "não", "Área ARESUR (ha)": p.aresur_ha, "Área CAR-PCT (ha)": p.ha, "Recibo CAR": p.recibo, "Proposta de RDS": p.rds, "Localização": p.loc, "Distância (km)": +r.km.toFixed(3), "Rumo": r.rumo, "Raio Portaria 60": simN(r.inP), "Raio Lei 15.190": simN(r.inL), "Município": p.mun, "UF": p.uf, "Fonte": "IAT — CAR-PCT / ICMS Ecológico"}; }));
-  aba("Pesc. ilhéus cipozeiros", R.pc.map(r => { const p = r.f.properties; return {"Comunidade": p.nome, "Segmento": SEGN[p.seg], "Registro": p.tema, "Área (ha)": p.ha, "Recibo CAR": p.recibo, "Distância (km)": +r.km.toFixed(3), "Rumo": r.rumo, "Raio Portaria 60": simN(r.inP), "Raio Lei 15.190": simN(r.inL), "Município": p.mun, "UF": p.uf, "Fonte": "IAT — CAR-PCT"}; }));
+  aba("Quilombolas", R.lq.map(r => { const p = r.f.properties; return {"Comunidade": p.nome, "Situação": r.sit, "Território (IBGE)": p.tq, "Certificação FCP": p.cert, "Processo FCP": p.fcp, "Processo INCRA": p.incra, "Título (lista INCRA)": p.titulo, "Etapa (lista FCP)": p.etapa, "Localização": r.soMun ? "apenas municipal — " + locMun(r) : "georreferenciada", "Fontes": fontesQ(r), "Distância (km)": r.soMun ? null : +r.km.toFixed(3), "Rumo": r.soMun ? "" : r.rumo, "Portaria 60": r.soMun ? "apenas municipal" : simN(r.inP), "Atende Portaria (RTID)": r.okP ? "sim" : "não", "Lei 15.190": r.soMun ? "apenas municipal" : simN(r.inL), "Atende Lei (título)": r.okL ? "sim" : "não", "Município": p.mun, "UF": p.uf}; }));
+  aba("Quilombolas (registros)", regsDe(R.lq).map(r => { const p = r.f.properties; return {"Registro": p.nome, "Fonte": p.loc === "ponto" ? "IBGE, Censo 2022 + FCP" : p.loc === "CAR-PCT" ? `IAT — CAR-PCT (${p.tema})` : "FCP (localização apenas municipal)", "Corresponde a (FCP)": p.corr || "", "Área (ha)": p.ha, "Distância (km)": p.loc === "município" ? null : +r.km.toFixed(3), "Município": p.mun, "UF": p.uf}; }));
+  aba("Faxinais", R.fx.map(r => { const p = r.f.properties; return {"Faxinal": p.nome, "ARESUR (ICMS Ecológico)": p.aresur || "não", "Área ARESUR (ha)": p.aresur_ha, "Área CAR-PCT (ha)": p.ha, "Recibo CAR": p.recibo, "Proposta de RDS": p.rds, "Localização": r.soMun ? "apenas municipal — " + locMun(r) : "polígono CAR-PCT", "Distância (km)": r.soMun ? null : +r.km.toFixed(3), "Rumo": r.soMun ? "" : r.rumo, "Raio Portaria 60": r.soMun ? "apenas municipal" : simN(r.inP), "Raio Lei 15.190": r.soMun ? "apenas municipal" : simN(r.inL), "Município": p.mun, "UF": p.uf, "Fonte": "IAT — CAR-PCT / ICMS Ecológico"}; }));
+  aba("Pesc. ilhéus cipozeiros", R.pc.map(r => { const p = r.f.properties; return {"Comunidade": p.nome, "Segmento": SEGN[p.seg], "Registros no CAR-PCT": fontesPC(r), "Recibos CAR": (r.regs || [r]).map(x => x.f.properties.recibo).join("; "), "Distância (km)": +r.km.toFixed(3), "Rumo": r.rumo, "Raio Portaria 60": simN(r.inP), "Raio Lei 15.190": simN(r.inL), "Município": p.mun, "UF": p.uf, "Fonte": "IAT — CAR-PCT"}; }));
   aba("Patrimônio imaterial", R.ip.map(r => { const p = r.f.properties; return {"Bem": p.nome, "Livro": p.livro, "Situação": p.reg ? "Registrado pelo IPHAN (Decreto 3.551/2000)" : ROT_ID, "Observação": p.obs, "Distância (km)": +r.km.toFixed(3), "Rumo": r.rumo, "Portaria 60": simN(r.inP), "Lei 15.190": simN(r.inL), "Localização": p.local, "Fonte": "IPHAN/SICG"}; }));
   aba("UCs federais e estaduais", R.uc.map(r => { const p = r.f.properties; return {"Unidade de conservação": p.nome, "Esfera": p.esf, "Categoria": p.cat, "Sigla": p.sig, "Grupo": p.grupo, "Órgão gestor": p.org, "Ato de criação": p.ato, "Plano de manejo": p.pm, "Área (ha)": p.ha, "Qualidade do polígono": p.qual, "Geometria": p.tipo, "Distância (km)": +r.km.toFixed(3), "Rumo": r.rumo, "Na ADA (art. 43, III)": r.ada ? "sim" : "não", "Até 3 km (CONAMA 428)": r.r3 ? "sim" : "não", "UF": p.uf, "Código CNUC": p.cnuc, "Fonte": "MMA/CNUC 31/07/2026"}; }));
   aba("Bases e critérios", FONTES.map(t => ({"Tipo": "Base", "Descrição": t})).concat(CRITERIOS.map(t => ({"Tipo": "Critério", "Descrição": t}))));
   try {
     const buf = XLSX.write(wb, {type: "array", bookType: "xlsx"});
-    await salvar(`Triagem locacional - ${nomeArq(U.tipo)} - ${hojeArq()}.xlsx`, new Blob([buf]));
+    await salvar(`Triagem locacional - ${nomeArq(U.desc || U.tipo)} - ${hojeArq()}.xlsx`, new Blob([buf]));
     msgExp("Planilha salva.");
   } catch (e) { errExp(e); }
 };
@@ -852,13 +900,13 @@ async function mapaPNG(U, R, W = 1600, H = 1180) {
   R.ip.filter(r => r.f.properties.reg).forEach(r => desenha(r.f.geometry, {cor: "#2f8f4e", fundo: "rgba(47,143,78,.08)", larg: 1.5, traco: [4, 6]}));
   R.ti.filter(r => r.tipo !== "ponto").forEach(r => desenha(r.f.geometry, {cor: corTI(r.f.properties.fase), fundo: corTI(r.f.properties.fase) + "55", larg: 2.5, traco: r.tipo === "CAR-PCT" ? [10, 6] : []}));
   R.uc.filter(r => r.f.properties.tipo !== "ponto").forEach(r => { const pi = r.f.properties.grupo === "Proteção Integral"; desenha(r.f.geometry, {cor: pi ? "#0f8a7e" : "#5cc6b8", fundo: pi ? "rgba(15,138,126,.16)" : "rgba(92,198,184,.1)", larg: 2, traco: r.f.properties.sig === "APA" ? [12, 7] : []}); });
-  R.pc.forEach(r => desenha(r.f.geometry, {cor: "#b8c400", fundo: "rgba(184,196,0,.3)", larg: 2}));
+  regsDe(R.pc).forEach(r => desenha(r.f.geometry, {cor: "#b8c400", fundo: "rgba(184,196,0,.3)", larg: 2}));
   [[U.rF, "#13221c", [3, 7]], [U.rL, "#e0532f", []], [U.rP, "#1f6f8b", [14, 8]]].forEach(([r, cor, traco]) => {
     if (r > 0) try { turf.buffer(sitioUnido(U.s, r), r, {units: "kilometers", steps: 16}).features.forEach(f => desenha(f.geometry, {cor, larg: 3, traco})); } catch (e) {} });
   R.li.forEach(r => ponto(r.f.geometry.coordinates, "#7c3aed", 6));
   R.ti.filter(r => r.tipo === "ponto").forEach(r => ponto(r.f.geometry.coordinates, "#d97706", 7));
   const corQ = {a: "#0b4f6c", b: "#2a8fb3", c: "#93c3d4"};
-  R.lq.forEach(r => r.f.geometry.type === "Point" ? ponto(r.f.geometry.coordinates, corQ[r.f.properties.cat], 6) : desenha(r.f.geometry, r.f.properties.loc === "CAR-PCT" ? {cor: corQ[r.f.properties.cat], fundo: corQ[r.f.properties.cat] + "44", larg: 2} : {cor: corQ[r.f.properties.cat], larg: 1.5, traco: [3, 5]}));
+  regsDe(R.lq).forEach(r => r.f.geometry.type === "Point" ? ponto(r.f.geometry.coordinates, corQ[r.f.properties.cat], 6) : desenha(r.f.geometry, r.f.properties.loc === "CAR-PCT" ? {cor: corQ[r.f.properties.cat], fundo: corQ[r.f.properties.cat] + "44", larg: 2} : {cor: corQ[r.f.properties.cat], larg: 1.5, traco: [3, 5]}));
   R.fx.forEach(r => desenha(r.f.geometry, r.f.properties.loc === "município" ? {cor: "#d4148c", larg: 1.5, traco: [2, 6]} : {cor: "#d4148c", fundo: "rgba(212,20,140,.28)", larg: 2}));
   R.uc.filter(r => r.f.properties.tipo === "ponto").forEach(r => ponto(r.f.geometry.coordinates, r.f.properties.grupo === "Proteção Integral" ? "#0f8a7e" : "#5cc6b8", 6));
   U.s.p.polis.forEach(c => desenha({type: "Polygon", coordinates: c}, {cor: "#e0532f", fundo: "rgba(224,83,47,.3)", larg: 3}));
@@ -914,10 +962,10 @@ $("#bDoc").onclick = async () => {
     const ipOrd = R.ip.slice().sort((a, b) => (b.f.properties.reg - a.f.properties.reg) || a.km - b.km);
     const filhos = [
       new Paragraph({spacing: {after: 60}, children: [new TextRun({text: "Triagem locacional", bold: true, size: 44, color: "0F2D23"})]}),
-      P(`${U.tipo} — relatório gerado em ${new Date().toLocaleString("pt-BR")}`, {size: 22, color: "5A6A63"}),
+      P(`${U.desc || U.tipo} — relatório gerado em ${new Date().toLocaleString("pt-BR")}`, {size: 22, color: "5A6A63"}),
       P("Triagem preliminar a partir de bases públicas. Não substitui a manifestação dos órgãos intervenientes." + (filtrado ? " Este relatório reflete os filtros aplicados nas tabelas da ferramenta." : ""), {italics: true, size: 19, color: "5A6A63"}),
       H1("1. Empreendimento"),
-      kv([["Tipologia", U.tipo], ["Localização informada", U.entrada.length > 300 ? U.entrada.slice(0, 300) + "…" : U.entrada], ["Município(s)", U.muns.join(", ") || "—"],
+      kv([["Empreendimento e fase", U.desc || "não informado"], ["Régua de distâncias (tipologia da norma)", U.tipo], ["Localização informada", U.entrada.length > 300 ? U.entrada.slice(0, 300) + "…" : U.entrada], ["Município(s)", U.muns.join(", ") || "—"],
         ["Amazônia Legal", reg(U.regiao.al)], ["Bioma Amazônia (IBGE)", reg(U.regiao.bio)], ["Centro aproximado", `${U.s.c[1].toFixed(5)}, ${U.s.c[0].toFixed(5)} (SIRGAS 2000)`]]),
       H1("2. Parâmetros de análise"),
       tabela(["Norma", "Critério regional", "Raio (km)"], [40, 40, 20], [
@@ -927,9 +975,9 @@ $("#bDoc").onclick = async () => {
       H1("3. Síntese"),
       B(`Terras indígenas: ${R.ti.length} no raio de busca; ${R.ti.filter(r => r.inP && r.okP).length} na régua da Portaria (fase atende) e ${R.ti.filter(r => r.inL && r.okL).length} na régua da Lei.`),
       B(`Aldeias e localidades indígenas (IBGE, 2022): ${R.li.length}, das quais ${R.li.filter(r => !r.f.properties.ti).length} fora de terra indígena.`),
-      B(`Comunidades/localidades quilombolas: ${R.lq.length} — ${R.lq.filter(r => r.f.properties.cat === "a").length} tituladas, ${R.lq.filter(r => r.f.properties.cat === "b").length} com RTID ou etapa posterior, ${R.lq.filter(r => r.f.properties.cat === "c").length} sem RTID e sem título; ${R.lq.filter(r => r.inP && r.okP).length} na régua da Portaria e ${R.lq.filter(r => r.inL && r.okL).length} na régua da Lei.`),
+      B(`Comunidades quilombolas (registros agrupados por comunidade): ${R.lq.length} — ${R.lq.filter(r => r.f.properties.cat === "a").length} tituladas, ${R.lq.filter(r => r.f.properties.cat === "b").length} com RTID ou etapa posterior, ${R.lq.filter(r => r.f.properties.cat === "c").length} sem RTID e sem título; ${R.lq.filter(r => r.inP && r.okP).length} na régua da Portaria e ${R.lq.filter(r => r.inL && r.okL).length} na régua da Lei.`),
       B(`Comunidades faxinalenses (IAT): ${R.fx.length} no raio de busca, ${R.fx.filter(r => r.f.properties.aresur).length} delas ARESUR; fora das réguas normativas.`),
-      B(`Pescadores artesanais, ilhéus e cipozeiros (IAT): ${R.pc.length} registros no CAR-PCT no raio de busca (${R.pc.filter(r => r.f.properties.tema === "território").length} territórios); fora das réguas normativas.`),
+      B(`Pescadores artesanais, ilhéus e cipozeiros (IAT): ${R.pc.length} comunidades no raio de busca (${R.pc.filter(r => (r.regs || [r]).some(x => x.f.properties.tema === "território")).length} com território declarado); fora das réguas normativas.`),
       B(`Unidades de conservação federais e estaduais: ${R.uc.length} no raio de busca; ${R.uc.filter(r => r.ada).length} sobrepostas ao empreendimento (art. 43, III, exceto APA) e ${R.uc.filter(r => r.r3).length} até 3 km (referência CONAMA 428).`),
       B(`Patrimônio imaterial: ${R.ip.filter(r => r.f.properties.reg).length} bens registrados pelo IPHAN (${R.ip.filter(r => r.f.properties.reg && r.inL).length} no raio da Lei) e ${R.ip.filter(r => !r.f.properties.reg).length} identificados sem registro.`),
       new Paragraph({alignment: AlignmentType.CENTER, spacing: {before: 200, after: 60}, children: [new ImageRun({data: mapa.buf, transformation: {width: larg, height: alt}})]}),
@@ -942,18 +990,18 @@ $("#bDoc").onclick = async () => {
       tabela(["Localidade", "Terra indígena", "km", "Rumo", "Portaria 60", "Lei 15.190", "Município/UF"], [24, 22, 8, 7, 12, 12, 15],
         R.li.map(r => { const p = r.f.properties; return [p.nome, p.ti || "fora de TI", fk(r.km), r.rumo, regua(r.inP, U.rP), regua(r.inL, U.rL), `${p.mun}/${p.uf}`]; })),
       H1("6. Comunidades quilombolas"),
-      P("Situação: titulado (lista de títulos do INCRA, cruzamento por nome e município, ou etapa informada pela FCP); RTID ou etapa posterior (etapa informada pela FCP ou território delimitado pelo IBGE); sem RTID e sem título. Confirmar no INCRA.", {size: 18, italics: true}),
-      tabela(["Comunidade", "Situação", "Certificação (FCP)", "km", "Rumo", "Portaria (RTID)", "Lei (título)", "Município/UF"], [19, 14, 17, 7, 6, 12, 12, 13],
-        R.lq.map(r => { const p = r.f.properties; return [p.nome + (p.loc === "município" ? " (pelo município)" : p.loc === "CAR-PCT" ? ` (CAR-PCT, ${p.tema})` : ""), r.sit, p.cert || "não encontrada", fk(r.km), r.rumo,
-          regua(r.inP, U.rP, r.okP, "atende"), regua(r.inL, U.rL, r.okL, "atende"), `${p.mun}/${p.uf}`]; })),
+      P("Cada linha é uma comunidade: localidades do IBGE, registro da FCP e polígonos do CAR-PCT com o mesmo nome no mesmo município são agrupados, com a menor distância. Comunidades com localização apenas municipal não têm distância nem entram nas réguas. Situação: titulado (lista de títulos do INCRA, cruzamento por nome e município, ou etapa informada pela FCP); RTID ou etapa posterior (etapa informada pela FCP ou território delimitado pelo IBGE); sem RTID e sem título. Confirmar no INCRA.", {size: 18, italics: true}),
+      tabela(["Comunidade", "Situação", "Fontes", "km", "Portaria (RTID)", "Lei (título)", "Município/UF"], [20, 14, 20, 7, 13, 13, 13],
+        R.lq.map(r => { const p = r.f.properties; return [p.nome + (r.soMun ? " (localização apenas municipal)" : ""), r.sit, fontesQ(r), r.soMun ? "—" : fk(r.km),
+          r.soMun ? "apenas municipal" : regua(r.inP, U.rP, r.okP, "atende"), r.soMun ? "apenas municipal" : regua(r.inL, U.rL, r.okL, "atende"), `${p.mun}/${p.uf}`]; })),
       H1("7. Comunidades faxinalenses (Paraná)"),
       P("Territórios declarados no CAR de Povos e Comunidades Tradicionais (IAT) e Áreas Especiais de Uso Regulamentado (ARESUR, Decreto Estadual nº 3.446/1997) do ICMS Ecológico 2025/26. Faxinais não estão nas réguas da Portaria 60 nem da Lei 15.190; a base cobre parte dos cerca de 227 a 250 faxinais identificados pelo movimento faxinalense.", {size: 18, italics: true}),
       tabela(["Faxinal", "Reconhecimento", "Área CAR (ha)", "km", "Rumo", "Município/UF"], [32, 26, 11, 8, 8, 15],
-        R.fx.map(r => { const p = r.f.properties; return [p.nome + (p.loc === "município" ? " (pelo município)" : ""), (p.aresur ? `ARESUR (${String(p.aresur_ha).replace(".", ",")} ha)` : "Só CAR-PCT") + (p.rds ? "; proposta de RDS" : ""), p.ha != null ? fk(p.ha) : "—", fk(r.km), r.rumo, `${p.mun}/${p.uf}`]; })),
+        R.fx.map(r => { const p = r.f.properties; return [p.nome + (r.soMun ? " (localização apenas municipal)" : ""), (p.aresur ? `ARESUR (${String(p.aresur_ha).replace(".", ",")} ha)` : "Só CAR-PCT") + (p.rds ? "; proposta de RDS" : ""), p.ha != null ? fk(p.ha) : "—", r.soMun ? "—" : fk(r.km), r.soMun ? "—" : r.rumo, `${p.mun}/${p.uf}`]; })),
       H1("8. Pescadores artesanais, ilhéus e cipozeiros (Paraná)"),
       P("Territórios e imóveis declarados no CAR de Povos e Comunidades Tradicionais (IAT). Fora das réguas da Portaria 60 e da Lei 15.190.", {size: 18, italics: true}),
-      tabela(["Comunidade", "Segmento", "Registro", "Área (ha)", "km", "Rumo", "Município/UF"], [32, 16, 11, 10, 8, 7, 16],
-        R.pc.map(r => { const p = r.f.properties; return [p.nome, SEGN[p.seg], p.tema, fk(p.ha), fk(r.km), r.rumo, `${p.mun}/${p.uf}`]; })),
+      tabela(["Comunidade", "Segmento", "Registros no CAR-PCT", "km", "Rumo", "Município/UF"], [32, 16, 22, 8, 7, 15],
+        R.pc.map(r => { const p = r.f.properties; return [p.nome, SEGN[p.seg], fontesPC(r), fk(r.km), r.rumo, `${p.mun}/${p.uf}`]; })),
       H1("9. Patrimônio cultural imaterial (IPHAN)"),
       P("Os bens registrados como Patrimônio Cultural do Brasil (Decreto nº 3.551/2000) vêm primeiro e são os considerados no licenciamento federal. Distância até a área de ocorrência cadastrada no SICG.", {size: 18, italics: true}),
       tabela(["Bem cultural", "Livro", "Situação", "km", "Portaria 60", "Lei 15.190"], [34, 14, 22, 8, 11, 11],
@@ -969,13 +1017,13 @@ $("#bDoc").onclick = async () => {
       P("Critérios", {bold: true}), ...CRITERIOS.map(B),
     ];
     const doc = new Document({
-      creator: "Ferramenta de triagem locacional", title: "Triagem locacional — " + U.tipo,
+      creator: "Ferramenta de triagem locacional", title: "Triagem locacional — " + (U.desc || U.tipo),
       styles: {default: {document: {run: {font: "Calibri", size: 21}}}},
       sections: [{properties: {page: {margin: {top: 1134, bottom: 1134, left: 1134, right: 1134}}},
         footers: {default: new Footer({children: [new Paragraph({alignment: AlignmentType.RIGHT, children: [new TextRun({text: "Triagem locacional — página ", size: 16, color: "5A6A63"}), new TextRun({children: [PageNumber.CURRENT], size: 16, color: "5A6A63"})]})]})},
         children: filhos}]});
     const blob = await Packer.toBlob(doc);
-    await salvar(`Triagem locacional - ${nomeArq(U.tipo)} - ${hojeArq()}.docx`, blob);
+    await salvar(`Triagem locacional - ${nomeArq(U.desc || U.tipo)} - ${hojeArq()}.docx`, blob);
     msgExp("Relatório salvo.");
   } catch (e) { console.error(e); errExp(e); }
 };
@@ -987,6 +1035,7 @@ $("#bDoc").onclick = async () => {
     await Promise.all(Object.entries(ARQ).map(([k, a]) => baixar(k, a)));
     const segs = g => ({type: "FeatureCollection", features: D.pct.features.filter(f => g.includes(f.properties.seg))});
     D.lq.features.push(...segs(["quil"]).features); D.tc = segs(["ti"]); D.pc = segs(["pesc", "ilh", "cip"]);
+    GEOQ = new Set(D.lq.features.filter(f => f.properties.loc !== "município").map(f => chaveNome(f.properties.loc === "CAR-PCT" && f.properties.corr ? f.properties.corr : f.properties.nome, f.properties.mun)));
     for (const k of ["ti", "tp", "li", "lq", "fx", "pc", "tc", "uc", "ip", "mun"]) IDX[k] = Triagem.indexar(D[k]);
     desenharBase();
     $("#fontes").innerHTML = Object.values(D).filter(d => d.meta).map(d => `<li>${esc(d.meta.fonte)}${d.meta.baixado ? " — baixada em " + esc(d.meta.baixado) : ""}${d.meta.simplificacao ? " — simplificação " + esc(d.meta.simplificacao) : ""}</li>`).join("")
@@ -994,7 +1043,7 @@ $("#bDoc").onclick = async () => {
     $("#carga").textContent = `Bases carregadas (${(recebido / 1e6).toFixed(0)} MB).`;
     $("#btn").disabled = false;
     let ult = null; try { ult = JSON.parse(localStorage.getItem("triagem.ult")); } catch (e) {}
-    if (ult && ult.c) { $("#coord").value = ult.c; sel.value = ult.t; $("#rF").value = ult.f; preencherRaios(); }
+    if (ult && ult.c) { $("#coord").value = ult.c; $("#desc").value = ult.d || ""; sel.value = ult.t; $("#rF").value = ult.f; preencherRaios(); }
     else { $("#coord").value = "-1.917, -59.474"; $("#carga").textContent += " Exemplo pré-preenchido: eixo aproximado da UHE Balbina."; }
     analisar();
   } catch (e) { $("#carga").textContent = "Erro ao carregar as bases: " + e.message; }
