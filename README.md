@@ -10,6 +10,7 @@ Tudo roda no navegador; nenhum dado informado sai do computador do usuário.
 - Fundação Cultural Palmares — comunidades certificadas (posição 14/04/2025)
 - INCRA — títulos expedidos às comunidades quilombolas (cruzamento por nome e município)
 - IAT (Paraná) — territórios faxinalenses no CAR de Povos e Comunidades Tradicionais (GeoPR) e ARESUR do ICMS Ecológico 2025/26
+- Mapeamento situacional dos faxinais no Paraná (APF/PNCSA, 2008), em Almeida e Souza (org.), Terras de Faxinais, Manaus: Edições da UEA, 2009, p. 113-130 — 227 faxinais com ponto de GPS
 - IAT (Paraná) — CAR de Povos e Comunidades Tradicionais (GeoPR): pescadores, ilhéus, cipozeiros, polígonos quilombolas e terras indígenas declaradas
 - MMA — Cadastro Nacional de Unidades de Conservação (CNUC), base de 31/07/2026: UCs federais e estaduais
 - IPHAN — bens imateriais (SICG)
