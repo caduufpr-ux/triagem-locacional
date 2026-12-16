@@ -1,0 +1,17 @@
+# Triagem locacional
+
+Ferramenta web de triagem locacional para licenciamento ambiental: informa-se a localização de um empreendimento (coordenada, KMZ, KML, shapefile ou GeoJSON) e a página calcula a distância até terras indígenas, aldeias, comunidades quilombolas e bens culturais imateriais, comparando as distâncias do Anexo I da Portaria Interministerial nº 60/2015 e do Anexo da Lei nº 15.190/2025.
+
+Tudo roda no navegador; nenhum dado informado sai do computador do usuário.
+
+## Bases (baixadas em 16/12/2026)
+- FUNAI — terras indígenas (polígonos e pontos), geoserver
+- IBGE — Censo 2022: localidades indígenas e quilombolas; Amazônia Legal 2024; biomas; malhas de UF e municípios 2024
+- Fundação Cultural Palmares — comunidades certificadas (posição 14/04/2025)
+- INCRA — títulos expedidos às comunidades quilombolas (cruzamento por nome e município)
+- IPHAN — bens imateriais (SICG)
+
+Triagem preliminar: não substitui a manifestação dos órgãos intervenientes.
+
+## Publicação
+Arquivos estáticos; para o GitHub Pages, publicar a raiz do branch `main`.
