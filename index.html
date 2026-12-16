@@ -50,8 +50,15 @@ header p{margin:8px 0 0;max-width:62ch;color:#bcd2c6}
 </div></header>
 
 <style>
-.painel{display:grid;grid-template-columns:minmax(0,360px) minmax(0,1fr);gap:16px;align-items:start;margin-top:-1px;padding-top:18px}
-@media(max-width:860px){.painel{grid-template-columns:minmax(0,1fr)}}
+.painel{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;align-items:start;margin-top:-1px;padding-top:18px}
+/* teste: formulário em faixa horizontal acima do mapa */
+.ctl{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr) minmax(0,1fr);column-gap:22px;align-items:start}
+.ctl>h3{grid-column:1/-1}
+.ctl .col{display:grid;gap:12px;align-content:start}
+.ctl .col+.col{border-left:1px solid var(--line);padding-left:22px}
+.ctl .col.fim{align-content:space-between;height:100%}
+@media(max-width:1000px){.ctl{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.ctl .col.fim{grid-column:1/-1;border-left:0;padding-left:0}}
+@media(max-width:680px){.ctl{grid-template-columns:minmax(0,1fr)}.ctl .col+.col{border-left:0;padding-left:0}}
 .ctl{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;display:grid;gap:14px;box-shadow:0 1px 2px rgba(15,45,35,.06),0 8px 24px -12px rgba(15,45,35,.18)}
 .ctl h3{font-size:20px;margin:0 0 -4px}
 .ctl label{display:grid;gap:4px;font-size:14px;font-weight:600}
@@ -60,6 +67,11 @@ header p{margin:8px 0 0;max-width:62ch;color:#bcd2c6}
 .drop{border:2px dashed var(--line);border-radius:10px;padding:14px;text-align:center;font-size:14px;color:var(--mute);cursor:pointer}
 .drop:hover,.drop.on{border-color:var(--acc);color:var(--ink);background:color-mix(in srgb,var(--acc) 6%,transparent)}
 .raios{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.ctl .col.fim>div:last-of-type{margin-top:auto}
+.ctl .drop{min-height:128px;padding:22px 18px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;font-size:15px;line-height:1.45}
+.ctl .drop::before{content:"";width:34px;height:34px;flex:none;background:currentColor;opacity:.55;
+  -webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 16V4M7 9l5-5 5 5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3'/%3E%3C/svg%3E") center/contain no-repeat;
+          mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 16V4M7 9l5-5 5 5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3'/%3E%3C/svg%3E") center/contain no-repeat}
 .raios label{font-weight:600;font-size:12px}
 .raios small{font-weight:400;color:var(--mute)}
 #erro{color:var(--acc);font-weight:600;font-size:14px}
@@ -85,19 +97,24 @@ header p{margin:8px 0 0;max-width:62ch;color:#bcd2c6}
 <section class="wrap painel">
   <form class="ctl" id="form">
     <h3>Empreendimento</h3>
+    <div class="col">
     <label>Coordenada(s) do empreendimento
       <textarea id="coord" spellcheck="false" placeholder="Uma por linha: -1.917, -59.474 · 1°55'S 59°28'W · 20 M 780702 E 9886571 S"></textarea>
     </label>
     <div class="drop" id="drop" tabindex="0" role="button">ou arraste/clique para abrir <b>KMZ, KML, shapefile (.zip) ou GeoJSON</b>
       <input type="file" id="arq" accept=".kmz,.kml,.zip,.geojson,.json" hidden></div>
     <div id="arqnome" class="nota"></div>
-    <label>Empreendimento e fase <small style="font-weight:400">opcional — sai nos relatórios</small>
+    </div>
+    <div class="col">
+    <label>Nome do empreendimento e fase <small style="font-weight:400">opcional — sai nos relatórios</small>
       <input type="text" id="desc" placeholder="ex.: Rodovias BR-373 e BR-376 — em operação (regularização)">
     </label>
     <label>Régua de distâncias (tipologia da norma)
       <select id="tipo"></select>
     </label>
     <p class="nota" style="margin:-6px 0 0">A Portaria 60 não distingue fases; a Lei 15.190 distingue implantação e duplicação. Para empreendimentos em operação, escolha a régua mais próxima e descreva a fase acima.</p>
+    </div>
+    <div class="col fim">
     <div>
       <div class="raios">
         <label>Portaria 60 <small id="regP">—</small><input type="number" id="rP" min="0" step="0.5" inputmode="decimal"></label>
@@ -108,6 +125,7 @@ header p{margin:8px 0 0;max-width:62ch;color:#bcd2c6}
     </div>
     <div id="erro" role="alert"></div>
     <button class="pri" id="btn" type="submit" disabled>Analisar</button>
+    </div>
   </form>
   <div>
     <div id="mapa" aria-label="Mapa do empreendimento e do entorno"></div>
