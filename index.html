@@ -41,6 +41,7 @@ header .wrap{padding-top:26px;padding-bottom:22px;position:relative;z-index:2}
 header h1{font-size:clamp(38px,6vw,56px);letter-spacing:.005em}
 header p{margin:8px 0 0;max-width:62ch;color:#bcd2c6}
 #carga{display:inline-block;font-size:13px;margin-top:14px;padding:4px 10px;border-radius:99px;background:rgba(232,242,236,.1);color:#d6e6dc}
+#carga[hidden]{display:none}
 @media(max-width:700px){header::after,header::before{display:none}}
 </style>
 <header><div class="wrap">
@@ -1147,12 +1148,12 @@ $("#bDoc").onclick = async () => {
     desenharBase();
     $("#fontes").innerHTML = Object.values(D).filter(d => d.meta).map(d => `<li>${esc(d.meta.fonte)}${d.meta.baixado ? " — baixada em " + esc(d.meta.baixado) : ""}${d.meta.simplificacao ? " — simplificação " + esc(d.meta.simplificacao) : ""}</li>`).join("")
       + "<li>INCRA (polígonos de RTID e títulos): pendente — Acervo Fundiário fora do ar em 16/12/2026.</li>";
-    $("#carga").textContent = `Bases carregadas (${(recebido / 1e6).toFixed(0)} MB).`;
+    $("#carga").hidden = true;
     $("#btn").disabled = false;
     let ult = null; try { ult = JSON.parse(localStorage.getItem("triagem.ult")); } catch (e) {}
     // reabre a última análise feita neste navegador; na primeira visita, a página abre vazia
     if (ult && ult.c) { $("#coord").value = ult.c; $("#desc").value = ult.d || ""; sel.value = ult.t; $("#rF").value = ult.f; preencherRaios(); analisar(); }
-    else { $("#carga").textContent += " Informe as coordenadas ou abra um arquivo do empreendimento para começar."; mapa.fitBounds([[-33.8, -74], [5.3, -34.8]]); }
+    else { $("#carga").textContent = "Informe as coordenadas ou abra um arquivo do empreendimento para começar."; $("#carga").hidden = false; mapa.fitBounds([[-33.8, -74], [5.3, -34.8]]); }
   } catch (e) { $("#carga").textContent = "Erro ao carregar as bases: " + e.message; }
 })();
 }
