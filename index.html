@@ -99,7 +99,7 @@ header p{margin:8px 0 0;max-width:62ch;color:#bcd2c6}
     <h3>Empreendimento</h3>
     <div class="col">
     <label>Coordenada(s) do empreendimento
-      <textarea id="coord" spellcheck="false" placeholder="Uma por linha: -1.917, -59.474 · 1°55'S 59°28'W · 20 M 780702 E 9886571 S"></textarea>
+      <textarea id="coord" spellcheck="false" placeholder="Uma por linha: -25.4284, -49.2733 · 25°25'42&quot;S 49°16'24&quot;W · 22J 673648 E 7186491 N"></textarea>
     </label>
     <div class="drop" id="drop" tabindex="0" role="button">ou arraste/clique para abrir <b>KMZ, KML, shapefile (.zip) ou GeoJSON</b>
       <input type="file" id="arq" accept=".kmz,.kml,.zip,.geojson,.json" hidden></div>
@@ -1150,9 +1150,9 @@ $("#bDoc").onclick = async () => {
     $("#carga").textContent = `Bases carregadas (${(recebido / 1e6).toFixed(0)} MB).`;
     $("#btn").disabled = false;
     let ult = null; try { ult = JSON.parse(localStorage.getItem("triagem.ult")); } catch (e) {}
-    if (ult && ult.c) { $("#coord").value = ult.c; $("#desc").value = ult.d || ""; sel.value = ult.t; $("#rF").value = ult.f; preencherRaios(); }
-    else { $("#coord").value = "-1.917, -59.474"; $("#carga").textContent += " Exemplo pré-preenchido: eixo aproximado da UHE Balbina."; }
-    analisar();
+    // reabre a última análise feita neste navegador; na primeira visita, a página abre vazia
+    if (ult && ult.c) { $("#coord").value = ult.c; $("#desc").value = ult.d || ""; sel.value = ult.t; $("#rF").value = ult.f; preencherRaios(); analisar(); }
+    else { $("#carga").textContent += " Informe as coordenadas ou abra um arquivo do empreendimento para começar."; mapa.fitBounds([[-33.8, -74], [5.3, -34.8]]); }
   } catch (e) { $("#carga").textContent = "Erro ao carregar as bases: " + e.message; }
 })();
 }
