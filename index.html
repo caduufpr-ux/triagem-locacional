@@ -182,9 +182,11 @@ nav.grp.scroll{border:0;border-radius:0;background:var(--bg)}
     <button type="button" id="bXls">Planilha Excel</button>
     <button type="button" id="bDoc">Relatório Word</button>
     <button type="button" id="bKml">KMZ (Google Earth)</button>
+    <button type="button" id="bLink">Copiar link desta análise</button>
     <label class="chk"><input type="checkbox" id="soFiltro"> aplicar os filtros das tabelas</label>
     <label class="chk" id="satChk"><input type="checkbox" id="satDoc" checked> mapa do Word sobre imagem de satélite</label>
     <span id="msgExp" class="nota" role="status"></span>
+    <input type="text" id="linkTxt" readonly hidden aria-label="Link desta análise" style="flex-basis:100%;min-height:40px;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);font-size:13px">
   </div>
   <div id="faixaBox"><h3>Régua de distâncias</h3><p class="nota" style="margin:2px 0 0">Cada ponto é um território, localidade ou bem, posicionado pela distância ao empreendimento. Passe o mouse para ver o nome.</p><svg id="faixa" role="img" aria-label="Distâncias dos itens encontrados até o empreendimento"></svg></div>
   <details id="txtBox">
@@ -882,6 +884,66 @@ async function salvar(nome, blob) {
 const hojeArq = () => new Date().toLocaleDateString("pt-BR").replace(/\//g, "-");
 const nomeArq = t => t.replace(/[^\p{L}\p{N} ._-]+/gu, " ").replace(/\s+/g, " ").trim().slice(0, 60);
 const msgExp = t => $("#msgExp").textContent = t;
+
+// ---------- link compartilhável ----------
+// Parâmetros no fragmento (#...): não vão ao servidor. Arquivos viram geometria comprimida (deflate + base64url).
+const SITE = "https://caduufpr-ux.github.io/triagem-locacional/";
+const b64u = buf => { let t = ""; new Uint8Array(buf).forEach(b => t += String.fromCharCode(b)); return btoa(t).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); };
+const deb64u = t => Uint8Array.from(atob(t.replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0));
+async function comprime(txt) { return b64u(await new Response(new Blob([txt]).stream().pipeThrough(new CompressionStream("deflate-raw"))).arrayBuffer()); }
+async function descomprime(t) { return await new Response(new Blob([deb64u(t)]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).text(); }
+const LIMITE_LINK = 16000;
+// coordenadas inteiras (1e-5 grau ≈ 1 m), em diferenças dentro de cada linha/anel — comprime muito melhor
+const codGeo = g => { const lin = cs => { let x = 0, y = 0; return cs.map(([a, b]) => { const X = Math.round(a * 1e5), Y = Math.round(b * 1e5), r = [X - x, Y - y]; x = X; y = Y; return r; }); };
+  const t = g.type, c = g.coordinates;
+  return t === "Point" ? {t, c: [Math.round(c[0] * 1e5), Math.round(c[1] * 1e5)]} : t === "MultiPoint" || t === "LineString" ? {t, c: lin(c)} : t === "MultiLineString" || t === "Polygon" ? {t, c: c.map(lin)} : t === "MultiPolygon" ? {t, c: c.map(p => p.map(lin))} : {t, g: g.geometries.map(codGeo)}; };
+const decGeo = o => { const lin = cs => { let x = 0, y = 0; return cs.map(([a, b]) => { x += a; y += b; return [x / 1e5, y / 1e5]; }); };
+  const t = o.t, c = o.c;
+  return t === "Point" ? {type: t, coordinates: [c[0] / 1e5, c[1] / 1e5]} : t === "MultiPoint" || t === "LineString" ? {type: t, coordinates: lin(c)} : t === "MultiLineString" || t === "Polygon" ? {type: t, coordinates: c.map(lin)} : t === "MultiPolygon" ? {type: t, coordinates: c.map(p => p.map(lin))} : {type: "GeometryCollection", geometries: o.g.map(decGeo)}; };
+async function montarLink() {
+  const U = ultimo, q = new URLSearchParams();
+  q.set("t", sel.value); if ($("#rP").value !== "") q.set("p", $("#rP").value); q.set("l", $("#rL").value); q.set("f", $("#rF").value);
+  if (U.desc) q.set("d", U.desc);
+  if (geomsArquivo) {
+    // tenta o traçado exato; se não couber, simplifica (tolerância crescente) e avisa
+    let g, tol = 0;
+    for (const m of [0, 5, 10, 25, 50, 100]) {
+      const gs = m ? geomsArquivo.map(x => { try { return turf.simplify({type: "Feature", properties: {}, geometry: x}, {tolerance: m / 111000, highQuality: true}).geometry; } catch (e) { return x; } }) : geomsArquivo;
+      g = await comprime(JSON.stringify(gs.map(codGeo))); tol = m;
+      if (g.length <= LIMITE_LINK) break;
+    }
+    if (g.length > LIMITE_LINK) return {erro: `O arquivo do empreendimento é grande demais para caber num link, mesmo simplificado. Envie o arquivo KMZ/KML ao colega, ou informe coordenadas.`};
+    q.set("g", g); q.set("a", ($("#arqnome").textContent.match(/Arquivo: (.*?) —/) || [, "arquivo"])[1]); if (tol) q.set("s", tol);
+  } else q.set("c", $("#coord").value.trim());
+  return {url: (NA_CLAUDE ? SITE : location.href.split("#")[0]) + "#" + q.toString(), tol: +(q.get("s") || 0)};
+}
+$("#bLink").onclick = async () => {
+  if (!ultimo) return;
+  const r = await montarLink();
+  if (r.erro) { msgExp(r.erro); $("#linkTxt").hidden = true; return; }
+  const box = $("#linkTxt"); box.value = r.url; box.hidden = false; box.select();
+  let ok = false; try { await navigator.clipboard.writeText(r.url); ok = true; } catch (e) { try { ok = document.execCommand("copy"); } catch (e2) {} }
+  const simp = r.tol ? ` Para caber no link, o traçado do arquivo foi simplificado (tolerância de ${r.tol} m); as distâncias podem variar até cerca de ${r.tol} m.` : "";
+  msgExp((ok ? "Link copiado. Quem abrir verá esta mesma análise (o link guarda a localização, a régua e os raios)." : "Copie o link abaixo (Ctrl+C). Quem abrir verá esta mesma análise.") + simp);
+};
+window.addEventListener("hashchange", async () => { if (IDX.ti && await lerLink()) rodar(); });
+/** Lê o link compartilhado (#...). Devolve true se havia uma análise no link. */
+async function lerLink() {
+  if (location.hash.length < 3) return false;
+  const q = new URLSearchParams(location.hash.slice(1));
+  if (!q.has("c") && !q.has("g")) return false;
+  try {
+    if (q.has("t")) sel.value = q.get("t");
+    if (q.has("d")) $("#desc").value = q.get("d");
+    if (q.has("f")) $("#rF").value = q.get("f");
+    editado = {P: q.has("p"), L: q.has("l")};
+    $("#rP").value = q.get("p") ?? ""; if (q.has("l")) $("#rL").value = q.get("l");
+    if (q.has("g")) { geomsArquivo = JSON.parse(await descomprime(q.get("g"))).map(decGeo); $("#coord").value = "";
+      $("#arqnome").textContent = `Arquivo: ${q.get("a") || "arquivo"} — ${geomsArquivo.length} geometria(s), recebido pelo link${q.get("s") ? ` (traçado simplificado, tolerância de ${q.get("s")} m)` : ""}. O campo de coordenadas será ignorado.`; }
+    else { geomsArquivo = null; $("#coord").value = q.get("c"); }
+    return true;
+  } catch (e) { $("#erro").textContent = "Não consegui ler o link compartilhado: " + e.message; return false; }
+}
 const errExp = e => msgExp(e && e.code === "declined" ? "Download cancelado." : "Não foi possível salvar o arquivo aqui.");
 
 /** Resultado a exportar: tudo, ou só o que passa pelos filtros das tabelas. */
@@ -1151,8 +1213,9 @@ $("#bDoc").onclick = async () => {
     $("#carga").hidden = true;
     $("#btn").disabled = false;
     let ult = null; try { ult = JSON.parse(localStorage.getItem("triagem.ult")); } catch (e) {}
-    // reabre a última análise feita neste navegador; na primeira visita, a página abre vazia
-    if (ult && ult.c) { $("#coord").value = ult.c; $("#desc").value = ult.d || ""; sel.value = ult.t; $("#rF").value = ult.f; preencherRaios(); analisar(); }
+    // link compartilhado > última análise deste navegador > página vazia
+    if (await lerLink()) { rodar(); }
+    else if (ult && ult.c) { $("#coord").value = ult.c; $("#desc").value = ult.d || ""; sel.value = ult.t; $("#rF").value = ult.f; preencherRaios(); analisar(); }
     else { $("#carga").textContent = "Informe as coordenadas ou abra um arquivo do empreendimento para começar."; $("#carga").hidden = false; mapa.fitBounds([[-33.8, -74], [5.3, -34.8]]); }
   } catch (e) { $("#carga").textContent = "Erro ao carregar as bases: " + e.message; }
 })();
