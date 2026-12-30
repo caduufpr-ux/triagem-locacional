@@ -10,6 +10,7 @@ Tudo roda no navegador; nenhum dado informado sai do computador do usuário.
 - Fundação Cultural Palmares — comunidades certificadas (posição 14/04/2025)
 - INCRA — títulos expedidos às comunidades quilombolas (cruzamento por nome e município)
 - INCRA — limites de territórios quilombolas (camada CMR-PUBLICO:lim_quilombolas_a, geoserver do CMR/FUNAI, carga de 28/10/2026): 446 polígonos com a fase do processo; CCDRU em categoria própria
+- INCRA — projetos de assentamento (camada CMR-PUBLICO:lim_assentamento_rural_a, geoserver do CMR/FUNAI): 7.450 projetos, todas as modalidades
 - CONAQ; Instituto Socioambiental. 2025. Painel Amazônia Quilombola. São Paulo — territórios quilombolas da Amazônia Legal, só polígonos de fontes oficiais (INCRA, IBGE, SICAR, ITERPA, INTERTINS, Prefeitura de Santarém); mapeamentos autônomos não incluídos
 - IAT (Paraná) — territórios faxinalenses no CAR de Povos e Comunidades Tradicionais (GeoPR) e ARESUR do ICMS Ecológico 2025/26
 - Mapeamento situacional dos faxinais no Paraná (APF/PNCSA, 2008), em Almeida e Souza (org.), Terras de Faxinais, Manaus: Edições da UEA, 2009, p. 113-130 — 227 faxinais com ponto de GPS
